@@ -4,6 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
+  <!-- Security: only this site's own scripts may run; the admin may talk only to GitHub and the translators -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://raw.githubusercontent.com https://i.ytimg.com https://img.youtube.com; connect-src 'self' blob: data: https://api.github.com https://raw.githubusercontent.com https://translate.googleapis.com https://api.mymemory.translated.net; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta name="referrer" content="no-referrer" />
   <title>Адмінка · Lina's Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -58,8 +61,8 @@
         <form id="setupForm" autocomplete="off">
           <label class="field"><span>Ключ доступу GitHub</span><input type="password" id="tokenInput" placeholder="github_pat_…" autocomplete="off" required /></label>
           <label class="field"><span>Пошта для входу</span><input type="email" id="setupEmail" placeholder="name@gmail.com" autocomplete="off" required /></label>
-          <label class="field"><span>Пароль (мінімум 8 символів)</span><input type="password" id="setupPass" autocomplete="new-password" minlength="8" required /></label>
-          <label class="field"><span>Пароль ще раз</span><input type="password" id="setupPass2" autocomplete="new-password" minlength="8" required /></label>
+          <label class="field"><span>Пароль (мінімум 12 символів, напр. 3–4 випадкові слова)</span><input type="password" id="setupPass" autocomplete="new-password" minlength="12" required /></label>
+          <label class="field"><span>Пароль ще раз</span><input type="password" id="setupPass2" autocomplete="new-password" minlength="12" required /></label>
           <button class="btn btn-teal" id="setupBtn" type="submit">Зберегти вхід і увійти</button>
         </form>
         <p class="error" id="setupError" hidden></p>
