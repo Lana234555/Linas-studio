@@ -4,6 +4,11 @@
 // the browser and committed together with content.js in one commit.
 (function () {
   "use strict";
+  // Security: never run the admin inside someone else's frame (clickjacking)
+  if (window.top !== window.self) {
+    document.documentElement.innerHTML = "";
+    return;
+  }
 
   const OWNER = "Lana234555";
   const REPO = "linas-studio";
@@ -12,6 +17,14 @@
   const TOKEN_KEY = "linaAdminToken";
   const PREVIEW_KEY = "linaAdminPreview";
   const DRAFT_KEY = "linaAdminDraft";
+  // Security: the GitHub key lives only in this tab (sessionStorage) and is gone when the tab closes.
+  // Older versions kept it in localStorage forever; wipe that copy.
+  const tokenStore = {
+    get() { try { return sessionStorage.getItem(TOKEN_KEY); } catch (e) { return null; } },
+    set(v) { try { sessionStorage.setItem(TOKEN_KEY, v); } catch (e) {} },
+    clear() { try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} },
+  };
+  try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
   const LANGS = [
     ["ru", "RU"],
     ["en", "EN"],
@@ -2822,7 +2835,7 @@
     busy($("loginBtn"), false);
     if (!tok) { showLogin("Невірна пошта або пароль."); return; }
     state.token = tok;
-    try { localStorage.setItem(TOKEN_KEY, tok); } catch (err) {}
+    tokenStore.set(tok);
     $("passInput").value = "";
     start();
   });
@@ -2831,7 +2844,7 @@
     const tok = $("tokenInput").value.trim(), email = $("setupEmail").value, p1 = $("setupPass").value, p2 = $("setupPass2").value;
     const err = (m) => { $("setupError").textContent = m; $("setupError").hidden = !m; };
     err("");
-    if (p1.length < 8) return err("Пароль має бути не коротший за 8 символів.");
+    if (p1.length < 12) return err("Пароль має бути не коротший за 12 символів. Найкраще — 3–4 випадкові слова.");
     if (p1 !== p2) return err("Паролі не збігаються.");
     busy($("setupBtn"), true, "Зберігаю…");
     try {
@@ -2848,13 +2861,13 @@
     $("setupForm").reset();
     $("setupBox").open = false;
     state.token = tok;
-    try { localStorage.setItem(TOKEN_KEY, tok); } catch (ex) {}
+    tokenStore.set(tok);
     toast("Готово! Далі входьте з поштою " + normEmail(email) + " і паролем.");
     start();
   });
   $("logoutBtn").addEventListener("click", () => {
     if (isDirty() && !confirm("Є неопубліковані зміни. Вони залишаться чернеткою в цьому браузері й відновляться, коли ви знову увійдете. Вийти?")) return;
-    try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    tokenStore.clear();
     state.token = null;
     state.original = state.content;
     showLogin();
@@ -2892,7 +2905,7 @@
     }
   });
 
-  try { state.token = localStorage.getItem(TOKEN_KEY); } catch (e) {}
+  state.token = tokenStore.get();
   if (state.token) start();
   else showLogin();
 })();

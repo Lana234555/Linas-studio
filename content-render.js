@@ -34,7 +34,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
   // Photos: also allow unsaved photos (data:image) that the admin preview passes in
   function safeImg(u) {
@@ -287,7 +288,7 @@
               <div class="hall-img" style="padding: 0; overflow: hidden; position: relative">
                 ${r.sqm ? `<div class="hall-sqm">${SQM_ICON} ${esc(r.sqm)} m²</div>` : ""}
                 ${r.photo
-                  ? `<img src="${esc(safeImg(r.photo))}" loading="lazy" alt="${esc((r.text && r.text.ru && r.text.ru.name) || "")}" style="width: 100%; height: 100%; object-fit: cover; object-position: center; display: block" onerror="this.parentElement.innerHTML = '${esc(r.emoji || "🎵")}'" />`
+                  ? `<img src="${esc(safeImg(r.photo))}" loading="lazy" alt="${esc((r.text && r.text.ru && r.text.ru.name) || "")}" style="width: 100%; height: 100%; object-fit: cover; object-position: center; display: block" data-fallback="${esc(r.emoji || "🎵")}" onerror="this.parentElement.textContent = this.dataset.fallback" />`
                   : `<span>${esc(r.emoji || "🎵")}</span>`}
               </div>
               <div class="hall-body">

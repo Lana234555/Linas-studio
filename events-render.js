@@ -20,7 +20,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
   // Links inside the page (#contact) open in place (and close the banner), outside links in a new tab
   function tgt(u, inBanner) {
