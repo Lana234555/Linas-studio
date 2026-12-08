@@ -25,6 +25,10 @@
     clear() { try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} },
   };
   try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+  // Protected mode: when the admin API (worker/) runs on this domain behind Cloudflare Access,
+  // the GitHub key never reaches the browser. Login = e-mail code (Access) + password (API).
+  let API = false;
+  const API_BASE = "/api/";
   const LANGS = [
     ["ru", "RU"],
     ["en", "EN"],
@@ -153,17 +157,15 @@
   // ── GitHub API ──
   async function gh(path, opts) {
     opts = opts || {};
-    const res = await fetch("https://api.github.com/repos/" + OWNER + "/" + REPO + path, {
+    const res = await fetch((API ? API_BASE + "github/repos/" : "https://api.github.com/repos/") + OWNER + "/" + REPO + path, {
       method: opts.method || "GET",
       headers: Object.assign(
-        {
-          Accept: "application/vnd.github+json",
-          Authorization: "Bearer " + state.token,
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
+        { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+        API ? {} : { Authorization: "Bearer " + state.token },
         opts.body ? { "Content-Type": "application/json" } : {}
       ),
       body: opts.body ? JSON.stringify(opts.body) : undefined,
+      credentials: "same-origin",
       cache: "no-store",
     });
     if (!res.ok) {
@@ -2741,6 +2743,7 @@
       updateSavebar();
     } catch (e) {
       $("loadingView").hidden = true;
+      if (API) { showLogin(e.status === 401 ? "Сесія завершилася. Введіть пароль ще раз." : "Помилка: " + e.message); return; }
       showLogin(e.status === 401 ? "Ключ доступу прострочений. Відкрийте «Перший вхід або новий користувач» і збережіть новий ключ з тією ж поштою та паролем." : e.status === 404 ? "Немає доступу до репозиторію linas-studio. Перевірте налаштування ключа." : "Помилка: " + e.message);
     }
   }
@@ -2830,6 +2833,16 @@
     if (!email || !pass) return;
     $("loginError").hidden = true;
     busy($("loginBtn"), true, "Перевіряю…");
+    if (API) {
+      let r = null;
+      try {
+        r = await fetch(API_BASE + "login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass }) });
+      } catch (err) {}
+      busy($("loginBtn"), false);
+      $("passInput").value = "";
+      if (r && r.ok) return start();
+      return showLogin(!r ? "Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз." : r.status === 429 ? "Забагато невдалих спроб. Зачекайте 15 хвилин." : r.status === 401 ? "Невірний пароль." : "Ця пошта не має доступу до адмінки.");
+    }
     let tok = null;
     try { tok = await unlock(email, pass); } catch (err) { showLogin("Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз."); busy($("loginBtn"), false); return; }
     busy($("loginBtn"), false);
@@ -2868,6 +2881,7 @@
   $("logoutBtn").addEventListener("click", () => {
     if (isDirty() && !confirm("Є неопубліковані зміни. Вони залишаться чернеткою в цьому браузері й відновляться, коли ви знову увійдете. Вийти?")) return;
     tokenStore.clear();
+    if (API) fetch(API_BASE + "logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
     state.token = null;
     state.original = state.content;
     showLogin();
@@ -2905,7 +2919,25 @@
     }
   });
 
-  state.token = tokenStore.get();
-  if (state.token) start();
-  else showLogin();
+  (async function boot() {
+    let r = null, me = null;
+    try {
+      r = await fetch(API_BASE + "me", { credentials: "same-origin", cache: "no-store" });
+      if (/json/.test(r.headers.get("content-type") || "")) me = await r.json();
+    } catch (e) {}
+    if (r && me && (me.email || r.status === 401 || r.status === 403)) {
+      API = true;
+      tokenStore.clear();
+      $("setupBox").hidden = true;
+      if (!me.email) return showLogin("Ця пошта не має доступу до адмінки. Зверніться до власника сайту.");
+      $("emailInput").value = me.email;
+      $("emailInput").readOnly = true;
+      if (me.session) start();
+      else showLogin();
+      return;
+    }
+    state.token = tokenStore.get();
+    if (state.token) start();
+    else showLogin();
+  })();
 })();
