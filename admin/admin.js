@@ -2480,8 +2480,8 @@
       h("b", {}, String(num)), h("span", {}, label));
     el.replaceChildren(...[
       h("div", { class: "sp-hello" },
-        h("span", { class: "sp-avatar" }, "Л"),
-        h("div", {}, h("div", { class: "sp-hi" }, "Вітаю, Лано!"), h("div", { class: "sp-date" }, today))),
+        h("span", { class: "sp-avatar" }, (String($("emailInput").value || "").trim()[0] || "★").toUpperCase()),
+        h("div", {}, h("div", { class: "sp-hi" }, "Вітаю!"), h("div", { class: "sp-date" }, today))),
       h("div", { class: "sp-card sp-status" + (changed.length ? " dirty" : "") },
         h("div", { class: "sp-label" }, "Стан сайту"),
         h("div", { class: "sp-state" }, h("i", { class: "sp-dot" }), changed.length ? "Є неопубліковані зміни" : "Усе опубліковано"),
