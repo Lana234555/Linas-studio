@@ -1196,7 +1196,7 @@ body {
 .team-how code { color: var(--teal); background: rgba(0, 196, 179, 0.1); padding: 1px 7px; border-radius: 6px; font-size: 0.9em; user-select: all; }
 .team-empty { padding: 6px 2px; }
 .team-card { display: grid; grid-template-columns: minmax(240px, 1fr) auto auto; gap: 14px 18px; align-items: center; padding: 16px 18px; margin-bottom: 12px; border-radius: 18px; background: #222220; border: 1px solid rgba(255, 255, 255, 0.05); }
-.team-card.pending { grid-template-columns: minmax(0, 1fr) auto; border-color: rgba(212, 160, 23, 0.55); background: linear-gradient(0deg, rgba(212, 160, 23, 0.06), rgba(212, 160, 23, 0.06)), #222220; }
+.team-card.pending { grid-template-columns: minmax(240px, 1fr) auto; border-color: rgba(212, 160, 23, 0.55); background: linear-gradient(0deg, rgba(212, 160, 23, 0.06), rgba(212, 160, 23, 0.06)), #222220; }
 .team-card.pending .team-decide { grid-column: 1 / -1; }
 .team-card.is-rejected { opacity: 0.75; }
 .team-who { display: flex; gap: 14px; align-items: center; min-width: 0; }
@@ -1218,3 +1218,6 @@ body {
 }
 .reg-google { margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: rgba(47, 210, 122, 0.1); border: 1px solid rgba(47, 210, 122, 0.4); color: var(--white); line-height: 1.5; }
 .badge.team-google { background: #fff; color: #1f1f1f; }
+#teamView { padding-bottom: 150px; }
+.team-meta { text-align: right; }
+@media (max-width: 700px) { .team-meta { text-align: left; } }
