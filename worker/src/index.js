@@ -1,9 +1,14 @@
 // Lina's Studio admin API (Cloudflare Worker).
 //
 // Who may get in (both are required for every request):
-//   1. Cloudflare Access in front of /admin/* and /api/*: a one-time code sent to an allowed e-mail.
+//   1. Cloudflare Access in front of /admin/* and /api/*: a one-time code sent to the e-mail.
 //      Access adds a signed JWT (Cf-Access-Jwt-Assertion) that this Worker verifies itself.
-//   2. The admin password of that e-mail (PBKDF2 hash in the ADMIN_USERS secret, never public).
+//      So every e-mail the Worker sees is proven to belong to the person.
+//   2. The admin password of that e-mail (PBKDF2 hash, never public).
+//
+// Registration: a person with a proven e-mail (step 1) who is not an admin yet can send a request
+// (name + password). It waits as "pending" until an owner approves it in the admin «Команда» tab.
+// Owners from the ADMIN_USERS secret can't be changed from the admin; registered people live in KV.
 // After both, the browser gets a short-lived HttpOnly session cookie. The GitHub key and, later,
 // the keys of the CRM, calendar, booking and social systems live only here, as Worker secrets.
 //
@@ -14,13 +19,16 @@
 //   SESSION_SECRET      long random string (signs session cookies)
 //   GITHUB_TOKEN        fine-grained token: only repo linas-studio, Contents read/write
 //   ALLOWED_ORIGIN      "https://linasmusicgroup.org"
-//   LOGIN_LIMIT         KV namespace for failed-login counters
+//   LOGIN_LIMIT         KV namespace: failed-login counters + registered people (key "users:v1")
 
 const OWNER = "Lana234555";
 const REPO = "linas-studio";
 const SESSION_HOURS = 8;
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
+const MIN_PASSWORD = 12;
+const MAX_PENDING = 20; // stop a flood of requests; the owner can reject old ones
+const ROLES = ["owner", "editor"]; // owner = editor + manages the team
 
 // The only GitHub calls the admin needs. Everything else (settings, hooks, collaborators, other repos) is refused.
 const GITHUB_ALLOW = [
@@ -98,20 +106,50 @@ async function verifyAccess(request, env) {
 }
 
 // ── Users and passwords ──
-function users(env) {
+// Owners from the secret: role "owner", always active, can't be edited from the admin.
+function secretUsers(env) {
   try {
-    return JSON.parse(env.ADMIN_USERS || "[]");
+    return JSON.parse(env.ADMIN_USERS || "[]").map((u) => ({ ...u, email: String(u.email).toLowerCase(), role: "owner", status: "active", fixed: true }));
   } catch (e) {
     return [];
   }
 }
-function findUser(env, email) {
-  return users(env).find((u) => String(u.email).toLowerCase() === email) || null;
+const USERS_KEY = "users:v1";
+async function storedUsers(env) {
+  if (!env.LOGIN_LIMIT) return [];
+  try {
+    return JSON.parse((await env.LOGIN_LIMIT.get(USERS_KEY)) || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+async function saveUsers(env, list) {
+  await env.LOGIN_LIMIT.put(USERS_KEY, JSON.stringify(list));
+}
+async function findUser(env, email) {
+  return secretUsers(env).find((u) => u.email === email) || (await storedUsers(env)).find((u) => u.email === email) || null;
+}
+const isActive = (u) => !!u && u.status === "active";
+const publicUser = (u) => ({ email: u.email, name: u.name || "", role: u.role, status: u.status, fixed: !!u.fixed, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 20000;
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: iter, hash: "SHA-256" }, base, 256);
+  const b64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
+  return { salt: b64(salt), hash: b64(bits), iter };
 }
 async function checkPassword(user, password) {
   const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64(user.salt), iterations: user.iter || 20000, hash: "SHA-256" }, base, 256);
   return timingSafeEqual(new Uint8Array(bits), unb64(user.hash));
+}
+async function readBody(request) {
+  try {
+    const b = await request.json();
+    return b && typeof b === "object" ? b : {};
+  } catch (e) {
+    return {};
+  }
 }
 
 // ── Failed-login limit ──
@@ -189,25 +227,43 @@ export default {
 
     const email = await verifyAccess(request, env).catch(() => null);
     if (!email) return json({ message: "access required" }, 401);
-    const user = findUser(env, email);
+    const user = await findUser(env, email);
+
+    if (route === "me" && request.method === "GET") {
+      if (!user) return json({ email, status: "new" });
+      const s = isActive(user) ? await readSession(request, env) : null;
+      return json({ email, status: user.status, role: user.role, name: user.name || "", session: !!(s && s.e === email) });
+    }
+
+    // Registration request: only for a proven e-mail that has no account yet
+    if (route === "register" && request.method === "POST") {
+      if (user) return json({ message: "already registered", status: user.status }, 409);
+      if (!env.LOGIN_LIMIT) return json({ message: "registration is off" }, 503);
+      const body = await readBody(request);
+      const name = String(body.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60);
+      const password = String(body.password || "");
+      if (!name) return json({ message: "name required" }, 400);
+      if (password.length < MIN_PASSWORD || password.length > 200) return json({ message: "password too short", min: MIN_PASSWORD }, 400);
+      const list = await storedUsers(env);
+      if (list.filter((u) => u.status === "pending").length >= MAX_PENDING) return json({ message: "too many requests" }, 429);
+      list.push({ email, name, role: "editor", status: "pending", createdAt: new Date().toISOString(), ...(await hashPassword(password)) });
+      await saveUsers(env, list);
+      log("register", { email });
+      return json({ ok: true, status: "pending" }, 201);
+    }
+
     if (!user) {
       log("unknown_user", { email });
       return json({ message: "not an admin" }, 403);
     }
+    if (!isActive(user)) return json({ message: user.status === "pending" ? "waiting for approval" : "access denied", status: user.status }, 403);
 
-    if (route === "me" && request.method === "GET") {
-      const s = await readSession(request, env);
-      return json({ email, session: !!(s && s.e === email) });
-    }
     if (route === "login" && request.method === "POST") {
       if (await isLocked(env, email)) {
         log("login_locked", { email });
         return json({ message: "locked", minutes: LOCK_MINUTES }, 429);
       }
-      let body = {};
-      try {
-        body = await request.json();
-      } catch (e) {}
+      const body = await readBody(request);
       if (!body.password || !(await checkPassword(user, String(body.password)))) {
         await noteFail(env, email);
         log("login_fail", { email });
@@ -225,6 +281,39 @@ export default {
     // Everything below needs the password session too
     const s = await readSession(request, env);
     if (!s || s.e !== email) return json({ message: "login required" }, 401);
+
+    // Team: owners see everyone and approve / reject / change role / remove
+    if (route === "users") {
+      if (user.role !== "owner") return json({ message: "owners only" }, 403);
+      if (request.method === "GET") {
+        const all = [...secretUsers(env), ...(await storedUsers(env)).filter((u) => !secretUsers(env).some((o) => o.email === u.email))];
+        return json({ users: all.map(publicUser) });
+      }
+      if (request.method === "POST") {
+        const body = await readBody(request);
+        const target = String(body.email || "").toLowerCase();
+        const action = String(body.action || "");
+        if (target === email) return json({ message: "can't change yourself" }, 400);
+        if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main owner can't be changed here" }, 400);
+        const list = await storedUsers(env);
+        const i = list.findIndex((u) => u.email === target);
+        if (i < 0) return json({ message: "not found" }, 404);
+        const role = body.role === undefined ? list[i].role : String(body.role);
+        if (!ROLES.includes(role)) return json({ message: "bad role" }, 400);
+        const stamp = { decidedAt: new Date().toISOString(), decidedBy: email };
+        if (action === "approve") list[i] = { ...list[i], status: "active", role, ...stamp };
+        else if (action === "reject") list[i] = { ...list[i], status: "rejected", ...stamp };
+        else if (action === "role") {
+          if (list[i].status !== "active") return json({ message: "not active" }, 400);
+          list[i] = { ...list[i], role };
+        } else if (action === "remove") list.splice(i, 1);
+        else return json({ message: "bad action" }, 400);
+        await saveUsers(env, list);
+        log("team_" + action, { by: email, email: target, role });
+        return json({ ok: true, user: list[i] && list[i].email === target ? publicUser(list[i]) : null });
+      }
+      return json({ message: "not found" }, 404);
+    }
 
     if (route.startsWith("github/")) return githubProxy(request, env, route.slice(7), email);
     // Future: route.startsWith("crm/"), "calendar/", "booking/", "social/" — same checks, keys in env secrets.

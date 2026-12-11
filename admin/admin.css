@@ -1177,3 +1177,42 @@ body {
   .photos.mode-list .photo-tagsel { flex: none; max-width: none; }
   .photos.mode-list .photo-foot .photo-added { text-align: left; }
 }
+
+/* ── Реєстрація і «Команда» ── */
+.reg-box { margin-top: 6px; }
+.reg-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; padding: 16px 18px; border-radius: 18px; border: 1px solid var(--teal-border); background: var(--teal-faint); line-height: 1.5; }
+.reg-head > b { color: var(--white); font-size: 1.1rem; font-family: "Alice", serif; }
+.reg-head .muted { margin: 0; }
+.reg-head .muted b { color: var(--teal); font-weight: 500; }
+.reg-wait { display: flex; gap: 16px; align-items: flex-start; margin-top: 6px; padding: 20px; border-radius: 18px; border: 1px solid rgba(212, 160, 23, 0.5); background: rgba(212, 160, 23, 0.08); }
+.reg-wait.rejected { border-color: rgba(229, 83, 75, 0.5); background: rgba(229, 83, 75, 0.08); }
+.reg-wait-ico { font-size: 1.8rem; line-height: 1; }
+.reg-wait b { color: var(--white); font-size: 1.15rem; font-family: "Alice", serif; }
+.reg-wait .muted { margin: 6px 0 14px; line-height: 1.55; }
+.tab-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--gold); color: #111; font-size: 0.75rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.count-pill.hot { background: var(--gold); color: #111; border-color: var(--gold); font-weight: 600; }
+.team-how { margin: 0 0 26px; padding: 14px 18px; border-radius: 18px; border: 1px solid var(--border2); background: #1b1b19; line-height: 1.6; }
+.team-how b { color: var(--white); font-weight: 500; }
+.team-how code { color: var(--teal); background: rgba(0, 196, 179, 0.1); padding: 1px 7px; border-radius: 6px; font-size: 0.9em; user-select: all; }
+.team-empty { padding: 6px 2px; }
+.team-card { display: grid; grid-template-columns: minmax(240px, 1fr) auto auto; gap: 14px 18px; align-items: center; padding: 16px 18px; margin-bottom: 12px; border-radius: 18px; background: #222220; border: 1px solid rgba(255, 255, 255, 0.05); }
+.team-card.pending { grid-template-columns: minmax(0, 1fr) auto; border-color: rgba(212, 160, 23, 0.55); background: linear-gradient(0deg, rgba(212, 160, 23, 0.06), rgba(212, 160, 23, 0.06)), #222220; }
+.team-card.pending .team-decide { grid-column: 1 / -1; }
+.team-card.is-rejected { opacity: 0.75; }
+.team-who { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.team-avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; background: rgba(0, 196, 179, 0.16); color: var(--teal); font-family: "Alice", serif; font-size: 1.25rem; }
+.team-id { min-width: 0; }
+.team-id .trow-role { overflow: hidden; text-overflow: ellipsis; }
+.team-meta { font-size: 0.82rem; }
+.team-decide { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.team-role-field { margin: 0; flex: 1 1 280px; }
+.team-role { width: 100%; }
+.team-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.team-btns .btn { padding: 11px 20px; font-size: 0.95rem; }
+.badge.team-badge.owner { background: var(--gold); color: #111; }
+.badge.team-badge.editor { background: rgba(0, 196, 179, 0.18); color: var(--teal); border: 1px solid var(--teal-border); }
+.team-rejected > summary { cursor: pointer; color: var(--muted); margin-bottom: 12px; }
+@media (max-width: 700px) {
+  .team-card { grid-template-columns: 1fr; }
+  .team-card .trow-actions { justify-content: flex-start; }
+}

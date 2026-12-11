@@ -57,7 +57,7 @@ const srv = http.createServer(async (req, res) => {
   fs.createReadStream(f).pipe(res);
 }).listen(PORT);
 
-const b = await chromium.launch(); const ctx = await b.newContext(); const pg = await ctx.newPage();
+const b = await chromium.launch(); const ctx = await b.newContext({ deviceScaleFactor: process.env.SHOTS_DIR ? 2 : 1 }); const pg = await ctx.newPage();
 const errs = [], csp = [];
 pg.on("pageerror", (e) => errs.push(e.message));
 pg.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text().slice(0, 160)); });
@@ -80,10 +80,45 @@ await pg.reload(); await pg.waitForSelector(".tab", { state: "visible", timeout:
 out.reloadKeepsSession = true;
 await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
 out.logoutShowsLogin = true;
-accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForTimeout(800);
-out.strangerMessage = await pg.textContent("#loginError");
+// ── registration: a new e-mail passes the code, sends a request, the owner approves it ──
+const SHOTS = process.env.SHOTS_DIR;
+const shot = async (name) => { if (!SHOTS) return; await pg.waitForTimeout(700); await pg.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage: false }); };
+const NEW = "olena@example.com", NEW_PASS = "olena long password 1";
+accessEmail = NEW; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+out.regShown = await pg.isHidden("#loginForm") && (await pg.textContent("#regEmail")) === NEW;
+await shot("reg-1-form");
+await pg.fill("#regName", "Олена"); await pg.fill("#regPass", NEW_PASS); await pg.fill("#regPass2", "different password!");
+await pg.click("#regBtn"); out.regMismatch = await pg.textContent("#regError");
+await pg.fill("#regPass2", NEW_PASS); await pg.click("#regBtn");
+await pg.waitForSelector("#regWait", { state: "visible" });
+await shot("reg-2-sent");
+await pg.reload(); await pg.waitForSelector("#regWait", { state: "visible" });
+out.pendingAfterReload = await pg.textContent("#regWaitTitle");
+accessEmail = EMAIL; await pg.reload(); await pg.waitForSelector("#loginForm", { state: "visible" });
+await pg.fill("#passInput", PASS); await pg.click("#loginBtn");
+await pg.waitForSelector("#teamTab", { state: "visible", timeout: 8000 });
+await pg.waitForFunction(() => document.getElementById("teamCount").textContent === "1");
+out.ownerSeesBadge = true;
+await pg.click("#teamTab"); await pg.waitForSelector(".team-card.pending");
+await shot("reg-3-team-request");
+await pg.click(".team-card.pending .btn-teal"); await pg.waitForFunction(() => !document.querySelector(".team-card.pending"));
+out.approvedInTeam = await pg.$$eval(".team-card .trow-role", (xs) => xs.map((x) => x.textContent));
+out.badgeGone = await pg.isHidden("#teamCount");
+await pg.evaluate(() => document.querySelectorAll(".group")[1].scrollIntoView({ block: "start" }));
+await shot("reg-4-team-approved");
+await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
+accessEmail = NEW; await pg.reload(); await pg.waitForSelector("#loginForm", { state: "visible" });
+await pg.fill("#passInput", NEW_PASS); await pg.click("#loginBtn");
+await pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
+out.newEditorIn = true;
+out.editorNoTeamTab = await pg.isHidden("#teamTab");
+await pg.setViewportSize({ width: 390, height: 844 });
+await pg.click("#logoutBtn"); accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+await shot("reg-5-mobile");
 out.pageErrors = errs; out.cspViolations = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
-const pass = out.emailPrefilledReadonly[1] && out.setupHidden && /Невірний/.test(out.wrongPassword) && out.cookieHttpOnly && !out.tokenInBrowser && out.githubCalledWithServerKeyOnly && /не має доступу/.test(out.strangerMessage) && !errs.length && !csp.length;
+const pass = out.emailPrefilledReadonly[1] && out.setupHidden && /Невірний/.test(out.wrongPassword) && out.cookieHttpOnly && !out.tokenInBrowser && out.githubCalledWithServerKeyOnly
+  && out.regShown && /не збігаються/.test(out.regMismatch) && /чекаємо/.test(out.pendingAfterReload) && out.approvedInTeam.includes(NEW) && out.badgeGone && out.editorNoTeamTab
+  && !errs.length && !csp.length;
 console.log(pass ? "PASS" : "FAIL"); process.exit(pass ? 0 : 1);

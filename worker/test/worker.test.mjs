@@ -62,13 +62,16 @@ test("forged / foreign-signed / expired / wrong-audience tokens → 401", async 
   assert.equal((await call("me", { token: await jwt({ aud: ["other"] }) })).status, 401);
   assert.equal((await call("me", { token: await jwt({ iss: "https://evil.cloudflareaccess.com" }) })).status, 401);
 });
-test("e-mail that passed Access but is not an admin → 403", async () => {
-  assert.equal((await call("me", { token: await jwt({ email: "stranger@example.com" }) })).status, 403);
+test("e-mail that passed Access but is not an admin: /me says «new», everything else → 403", async () => {
+  const t = await jwt({ email: "stranger@example.com" });
+  assert.deepEqual((await call("me", { token: t })).json, { email: "stranger@example.com", status: "new" });
+  assert.equal((await call("login", { method: "POST", token: t, body: { password: PASS } })).status, 403);
+  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { token: t })).status, 403);
 });
 test("GitHub needs the password session", async () => {
   assert.equal((await call("github/repos/Lana234555/linas-studio/contents/content.js")).status, 401);
   const me = await call("me");
-  assert.deepEqual(me.json, { email: EMAIL, session: false });
+  assert.deepEqual(me.json, { email: EMAIL, status: "active", role: "owner", name: "", session: false });
 });
 test("wrong password → 401, five failures lock the login", async () => {
   kv.clear();
@@ -114,4 +117,68 @@ test("GitHub proxy allows only the admin's own calls", async () => {
 test("logout clears the cookie", async () => {
   const r = await call("logout", { method: "POST" });
   assert.match(r.setCookie, /Max-Age=0/);
+});
+
+// ── Registration and team ──
+const NEW = "newbie@example.com", NEW_PASS = "my very long new password";
+async function loginAs(mail, pass) {
+  const r = await call("login", { method: "POST", token: await jwt({ email: mail }), body: { password: pass } });
+  return { status: r.status, cookie: r.setCookie && r.setCookie.split(";")[0] };
+}
+test("registration: validation, pending can't log in, no double request, CSRF", async () => {
+  kv.clear();
+  const t = await jwt({ email: NEW });
+  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: "short" } })).status, 400);
+  assert.equal((await call("register", { method: "POST", token: t, body: { name: "  ", password: NEW_PASS } })).status, 400);
+  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS }, origin: "https://evil.example" })).status, 403);
+  assert.equal((await call("register", { method: "POST", token: null, body: { name: "Оля", password: NEW_PASS } })).status, 401);
+  const r = await call("register", { method: "POST", token: t, body: { name: "Оля <b>", password: NEW_PASS } });
+  assert.equal(r.status, 201);
+  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS } })).status, 409);
+  assert.equal((await call("register", { method: "POST", body: { name: "x", password: NEW_PASS } })).status, 409); // the owner can't re-register
+  const me = (await call("me", { token: t })).json;
+  assert.equal(me.status, "pending"); assert.equal(me.name, "Оля b");
+  assert.equal((await loginAs(NEW, NEW_PASS)).status, 403);
+  assert.ok(!kv.get("users:v1").includes(NEW_PASS));
+});
+test("team: only owners see and decide; approve lets the person in with their own password", async () => {
+  const owner = await login();
+  const list = (await call("users", { cookie: owner })).json.users;
+  assert.ok(list.some((u) => u.email === EMAIL && u.fixed && u.role === "owner"));
+  const p = list.find((u) => u.email === NEW);
+  assert.equal(p.status, "pending"); assert.equal(p.hash, undefined); assert.equal(p.salt, undefined);
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "approve", email: NEW, role: "god" } })).status, 400);
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "remove", email: EMAIL } })).status, 400);
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "approve", email: NEW, role: "editor" } })).status, 200);
+  assert.equal((await loginAs(NEW, "wrong password here")).status, 401);
+  const ed = await loginAs(NEW, NEW_PASS);
+  assert.equal(ed.status, 200);
+  const t = await jwt({ email: NEW });
+  assert.equal((await call("users", { cookie: ed.cookie, token: t })).status, 403); // editor can't manage the team
+  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: ed.cookie, token: t })).status, 200);
+  // promote to owner → can see the team
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "role", email: NEW, role: "owner" } })).status, 200);
+  assert.equal((await call("users", { cookie: ed.cookie, token: t })).status, 200);
+  assert.equal((await call("users", { method: "POST", cookie: ed.cookie, token: t, body: { action: "remove", email: NEW } })).status, 400); // not yourself
+  // remove → the session stops working at once, the person may register again
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "remove", email: NEW } })).status, 200);
+  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: ed.cookie, token: t })).status, 403);
+  assert.equal((await call("me", { token: t })).json.status, "new");
+});
+test("rejected request can't log in or re-register", async () => {
+  kv.clear();
+  const t = await jwt({ email: NEW });
+  await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS } });
+  const owner = await login();
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "reject", email: NEW } })).status, 200);
+  assert.equal((await call("me", { token: t })).json.status, "rejected");
+  assert.equal((await loginAs(NEW, NEW_PASS)).status, 403);
+  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS } })).status, 409);
+  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "role", email: NEW, role: "owner" } })).status, 400);
+});
+test("too many pending requests → 429", async () => {
+  kv.clear();
+  for (let i = 0; i < 20; i++) assert.equal((await call("register", { method: "POST", token: await jwt({ email: `p${i}@example.com` }), body: { name: "P", password: NEW_PASS } })).status, 201);
+  assert.equal((await call("register", { method: "POST", token: await jwt({ email: "p99@example.com" }), body: { name: "P", password: NEW_PASS } })).status, 429);
+  kv.clear();
 });
