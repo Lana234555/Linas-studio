@@ -19,7 +19,7 @@
      2. **Create OAuth client** → Web application. Authorized JavaScript origins: `https://<команда>.cloudflareaccess.com`. Authorized redirect URIs: `https://<команда>.cloudflareaccess.com/cdn-cgi/access/callback`.
      3. Скопіювати Client ID і Client secret → у Cloudflare: Add new identity provider → **Google** → вставити → Save → **Test**.
    Робочі пошти на Google Workspace теж входять через «Google».
-3. **Zero Trust → Access → Applications → Add → Self-hosted:** домен `linasmusicgroup.org`, шляхи `admin/*` і `api/*`, тривалість сесії 24 год. Policy: **Allow**, Include → **Everyone**; у вкладці Login methods увімкнути **Google** і **One-time PIN**. Так код на пошту може отримати будь-хто, хто хоче подати заявку, але в адмінку пускає тільки сервер: пароль + схвалення власника (див. «Реєстрація» нижче). Якщо реєстрація не потрібна, замість Everyone вкажіть **Emails** → пошти команди. Скопіювати **Application Audience (AUD) Tag** і назву команди (`<назва>.cloudflareaccess.com`).
+3. **Zero Trust → Access → Applications → Add → Self-hosted:** домен `linasmusicgroup.org`, шляхи `admin/*` і `api/*`, тривалість сесії 24 год. Policy: **Allow**, Include → **Everyone**; у вкладці Login methods увімкнути **Google** і **One-time PIN**. Так код на пошту може отримати будь-хто, хто хоче подати заявку, але в адмінку пускає тільки сервер: схвалення адміністратора (див. «Реєстрація» нижче). Якщо реєстрація не потрібна, замість Everyone вкажіть **Emails** → пошти команди. Скопіювати **Application Audience (AUD) Tag** і назву команди (`<назва>.cloudflareaccess.com`).
 4. **KV:** Workers → KV → Create namespace `LOGIN_LIMIT`, вставити його id у `wrangler.jsonc`; там же замінити `CHANGE-ME.cloudflareaccess.com`.
 5. **Новий ключ GitHub:** fine-grained, лише репозиторій `linas-studio`, лише **Contents: Read and write**, термін 90 днів.
 6. **Секрети** (у папці `worker/`):
@@ -45,7 +45,7 @@
 
 - **Редактор** змінює й публікує сайт. **Адміністратор** — те саме плюс вкладка «Команда».
 - Спосіб входу сервер дізнається в самого Cloudflare (`/cdn-cgi/access/get-identity`), підробити його з браузера не можна.
-- «Прибрати» забирає доступ одразу, навіть посеред сесії. Після цього людина може подати нову заявку. Відхилені не можуть подати заявку знову, поки власник не натисне «Дозволити нову заявку».
+- «Прибрати» забирає доступ одразу, навіть посеред сесії. Після цього людина може подати нову заявку. Відхилені не можуть подати заявку знову, поки адміністратор не натисне «Дозволити нову заявку».
 - Одночасно може чекати не більше 20 заявок (захист від засмічення).
 - Заявки й хеші паролів зберігаються в KV `LOGIN_LIMIT` (ключ `users:v1`), не в репозиторії. Паролі ніде не зберігаються відкрито.
 - Головні адміністратори задаються секретом `ADMIN_USERS` і в адмінці їх змінити чи видалити не можна.
