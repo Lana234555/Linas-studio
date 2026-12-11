@@ -1209,7 +1209,7 @@ body {
 .team-role { width: 100%; }
 .team-btns { display: flex; gap: 10px; flex-wrap: wrap; }
 .team-btns .btn { padding: 11px 20px; font-size: 0.95rem; }
-.badge.team-badge.owner { background: var(--gold); color: #111; }
+.badge.team-badge.admin { background: var(--gold); color: #111; }
 .badge.team-badge.editor { background: rgba(0, 196, 179, 0.18); color: var(--teal); border: 1px solid var(--teal-border); }
 .team-rejected > summary { cursor: pointer; color: var(--muted); margin-bottom: 12px; }
 @media (max-width: 700px) {
@@ -1221,3 +1221,10 @@ body {
 #teamView { padding-bottom: 150px; }
 .team-meta { text-align: right; }
 @media (max-width: 700px) { .team-meta { text-align: left; } }
+/* Studio logo (teal note) inside the round badge and on the login screen */
+.brand-logo { background: #fff; overflow: hidden; }
+.brand-img { width: 68%; height: 68%; object-fit: contain; display: block; }
+.login-logo {
+  display: block; width: 84px; height: 84px; padding: 14px; margin-bottom: 18px; border-radius: 50%;
+  background: #fff; object-fit: contain; box-shadow: 0 0 0 6px rgba(0, 196, 179, 0.12), 0 0 0 7px rgba(212, 160, 23, 0.55);
+}
