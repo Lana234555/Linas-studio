@@ -2438,8 +2438,8 @@
 
 
   // ── Команда (registration requests and team; only owners, only with the protected server) ──
-  const ROLE_NAMES = { owner: "Власник", editor: "Редактор" };
-  const ROLE_HINTS = { owner: "Усе, що редактор, плюс схвалює заявки й керує командою", editor: "Змінює й публікує сайт" };
+  const ROLE_NAMES = { admin: "Адміністратор", editor: "Редактор" };
+  const ROLE_HINTS = { admin: "Усе, що редактор, плюс схвалює заявки й керує командою", editor: "Змінює й публікує сайт" };
   async function teamApi(body) {
     const r = await fetch(API_BASE + "users", body
       ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
@@ -2497,11 +2497,11 @@
     const view = $("teamView");
     const head = h("div", { class: "view-head" },
       h("div", null, h("div", { class: "chip" }, "Доступ до адмінки"), h("h2", null, "Команда")),
-      h("p", { class: "muted" }, "Хто може змінювати сайт. Нові люди реєструються самі, а ви схвалюєте."));
+      h("p", { class: "muted" }, "Хто може змінювати сайт. Нові люди реєструються самі (через Google або кодом на пошту), а ви схвалюєте."));
     const howto = h("div", { class: "team-how" },
       h("b", null, "Як додати людину: "), "надішліть їй посилання ",
       h("code", null, location.origin + "/admin/"),
-      ". Вона введе свою пошту, отримає код, заповнить заявку. Заявка з'явиться тут.");
+      ". Вона натисне «Google» (або введе пошту й отримає код) і заповнить заявку. Заявка з'явиться тут.");
     if (!state.team) {
       view.replaceChildren(head, howto, h("p", { class: "muted" }, "Завантажую…"));
       loadTeam().then(() => state.tab === "team" && renderTeam(), (e) => view.replaceChildren(head, h("p", { class: "error" }, "Не вдалося завантажити команду: " + e.message)));
@@ -2517,7 +2517,7 @@
       const sel = roleSelect("editor");
       reqGroup.appendChild(h("div", { class: "team-card pending" },
         personHead(u),
-        h("div", { class: "team-meta muted" }, "Заявка від " + fmtWhen(u.createdAt, true)),
+        h("div", { class: "team-meta muted" }, "Заявка від " + fmtWhen(u.createdAt, true) + (u.via === "google" ? " · через Google" : " · через код на пошту")),
         h("div", { class: "team-decide" },
           h("label", { class: "field team-role-field" }, h("span", null, "Роль"), sel),
           h("div", { class: "team-btns" },
@@ -2531,7 +2531,7 @@
       const me = u.email === state.me.email;
       const actions = [];
       if (!u.fixed && !me) {
-        const other = u.role === "owner" ? "editor" : "owner";
+        const other = u.role === "admin" ? "editor" : "admin";
         actions.push(h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: () => confirmBox("Змінити роль?", (u.name || u.email) + " стане: " + ROLE_NAMES[other].toLowerCase() + ". " + ROLE_HINTS[other] + ".", "Так, змінити", () => teamAction(u, "role", other, "Роль змінено.")) }, "Зробити: " + ROLE_NAMES[other].toLowerCase()));
         actions.push(h("button", { class: "btn btn-ghost btn-small danger-ghost", type: "button", onclick: () => confirmBox("Прибрати з команди?", (u.name || u.email) + " одразу втратить доступ до адмінки. Пізніше людина зможе подати нову заявку.", "Так, прибрати", () => teamAction(u, "remove", undefined, "Прибрано з команди."), true) }, "Прибрати"));
       }
@@ -2539,8 +2539,9 @@
         personHead(u),
         h("div", { class: "trow-badges" },
           h("span", { class: "badge team-badge " + u.role }, ROLE_NAMES[u.role] || u.role),
+          u.via === "google" ? h("span", { class: "badge team-google", title: "Входить через Google" }, "G Google") : null,
           me ? h("span", { class: "badge st draft" }, "Це ви") : null,
-          u.fixed ? h("span", { class: "badge st draft", title: "Головний власник задається в налаштуваннях сервера" }, "Головний") : null),
+          u.fixed ? h("span", { class: "badge st draft", title: "Головний адміністратор задається в налаштуваннях сервера" }, "Головний") : null),
         actions.length ? h("div", { class: "trow-actions" }, ...actions) : h("div")));
     });
 
@@ -2567,7 +2568,7 @@
     cert: "Фото сертифіката найкраще виглядає горизонтальним.",
     gallery: "Теги допомагають відвідувачам фільтрувати фото. Одне фото може мати кілька тегів.",
     history: "Повернення версії спершу завантажує її сюди. На сайті вона з'явиться лише після «Опублікувати».",
-    team: "Нова людина відкриває адмінку, підтверджує пошту кодом і заповнює заявку. Вона з'явиться тут, і ви вирішуєте, пускати чи ні.",
+    team: "Нова людина відкриває адмінку, входить через Google або кодом з пошти і заповнює заявку. Вона з'явиться тут, і ви вирішуєте, пускати чи ні.",
   };
   function changedTabs() {
     if (!state.content || !state.original) return [];
@@ -2857,7 +2858,7 @@
       loadDraft();
       $("loadingView").hidden = true;
       $("tabs").hidden = false;
-      $("teamTab").hidden = !(API && state.me && state.me.role === "owner");
+      $("teamTab").hidden = !(API && state.me && state.me.role === "admin");
       if ($("teamTab").hidden && state.tab === "team") state.tab = "events";
       if (!$("teamTab").hidden) loadTeam().catch(() => {});
       $("topbarRight").hidden = false;
@@ -3012,13 +3013,18 @@
     showLogin();
     $("loginForm").hidden = true;
     $("regEmail").textContent = me.email;
+    const g = state.me && state.me.via === "google";
+    $("regGoogle").hidden = !g;
+    $("regHow").textContent = g ? "підтверджено через Google" : "підтверджено кодом";
+    $("regPassBox").hidden = g;
+    $("regPass").required = $("regPass2").required = !g;
     $("regBox").hidden = me.status !== "new";
     $("regWait").hidden = me.status === "new";
     $("regWait").classList.toggle("rejected", me.status === "rejected");
     $("regWaitTitle").textContent = me.status === "rejected" ? "Заявку відхилено" : "Заявку надіслано, чекаємо схвалення";
     $("regWaitText").textContent = me.status === "rejected"
-      ? "Власник сайту не схвалив доступ для " + me.email + ". Якщо це помилка, напишіть йому."
-      : "Власник сайту побачить її у вкладці «Команда». Коли схвалить, натисніть «Перевірити ще раз» і увійдіть зі своїм паролем.";
+      ? "Адміністратор сайту не схвалив доступ для " + me.email + ". Якщо це помилка, напишіть йому."
+      : "Адміністратор сайту побачить її у вкладці «Команда». Коли схвалить, натисніть «Перевірити ще раз».";
     $("regRefresh").hidden = me.status === "rejected";
   }
   $("regForm").addEventListener("submit", async (ev) => {
@@ -3026,17 +3032,18 @@
     const name = $("regName").value.trim(), p1 = $("regPass").value, p2 = $("regPass2").value;
     const err = (t) => { $("regError").textContent = t; $("regError").hidden = !t; };
     if (!name) return err("Вкажіть ім'я.");
-    if (p1.length < 12) return err("Пароль закороткий: потрібно щонайменше 12 символів.");
-    if (p1 !== p2) return err("Паролі не збігаються.");
+    const g = state.me && state.me.via === "google";
+    if (!g && p1.length < 12) return err("Пароль закороткий: потрібно щонайменше 12 символів.");
+    if (!g && p1 !== p2) return err("Паролі не збігаються.");
     err("");
     busy($("regBtn"), true, "Надсилаю…");
     let r = null;
     try {
-      r = await fetch(API_BASE + "register", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, password: p1 }) });
+      r = await fetch(API_BASE + "register", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(g ? { name } : { name, password: p1 }) });
     } catch (e) {}
     busy($("regBtn"), false);
     if (!r) return err("Не вдалося надіслати. Перевірте інтернет і спробуйте ще раз.");
-    if (r.status === 429) return err("Зараз забагато заявок. Спробуйте пізніше або напишіть власнику сайту.");
+    if (r.status === 429) return err("Зараз забагато заявок. Спробуйте пізніше або напишіть адміністратору сайту.");
     if (!r.ok && r.status !== 409) return err("Не вдалося надіслати заявку (" + r.status + ").");
     $("regPass").value = $("regPass2").value = "";
     showRegistration({ email: state.me.email, status: r.ok ? "pending" : (await r.json().catch(() => ({}))).status || "pending" });
@@ -3094,13 +3101,20 @@
       API = true;
       tokenStore.clear();
       $("setupBox").hidden = true;
-      if (!me.email) return showLogin("Ця пошта не має доступу до адмінки. Зверніться до власника сайту.");
+      if (!me.email) return showLogin("Ця пошта не має доступу до адмінки. Зверніться до адміністратора сайту.");
       state.me = me;
       $("emailInput").value = me.email;
       $("emailInput").readOnly = true;
       if (me.status === "new" || me.status === "pending" || me.status === "rejected") return showRegistration(me);
-      if (me.session) start();
-      else showLogin();
+      if (me.session) return start();
+      if (me.via === "google") {
+        // Google already confirmed the person: no extra password
+        const lr = await fetch(API_BASE + "login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+        if (lr && lr.ok) return start();
+        return showLogin("Не вдалося увійти через Google. Оновіть сторінку.");
+      }
+      if (!me.hasPassword) return showLogin("Ви реєструвалися через Google. Натисніть «Вийти» внизу і увійдіть кнопкою «Google».");
+      showLogin();
       return;
     }
     state.token = tokenStore.get();

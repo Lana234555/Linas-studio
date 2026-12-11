@@ -8,7 +8,11 @@
 //
 // Registration: a person with a proven e-mail (step 1) who is not an admin yet can send a request
 // (name + password). It waits as "pending" until an owner approves it in the admin «Команда» tab.
-// Owners from the ADMIN_USERS secret can't be changed from the admin; registered people live in KV.
+// Main admins from the ADMIN_USERS secret can't be changed from the admin; registered people live in KV.
+//
+// Sign in with Google: when Cloudflare Access has Google as a login method, a person who came in through
+// Google needs no extra password (Google already protects the account, often with its own 2-step check).
+// A person who came in with the e-mail code must also enter their password, as before.
 // After both, the browser gets a short-lived HttpOnly session cookie. The GitHub key and, later,
 // the keys of the CRM, calendar, booking and social systems live only here, as Worker secrets.
 //
@@ -28,7 +32,10 @@ const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
 const MIN_PASSWORD = 12;
 const MAX_PENDING = 20; // stop a flood of requests; the owner can reject old ones
-const ROLES = ["owner", "editor"]; // owner = editor + manages the team
+// admin = edits + publishes + manages the team; editor = edits + publishes
+const ROLES = ["admin", "editor"];
+// Access login methods that are strong enough on their own (no extra password)
+const PASSWORDLESS_IDPS = ["google", "google-apps"];
 
 // The only GitHub calls the admin needs. Everything else (settings, hooks, collaborators, other repos) is refused.
 const GITHUB_ALLOW = [
@@ -109,7 +116,7 @@ async function verifyAccess(request, env) {
 // Owners from the secret: role "owner", always active, can't be edited from the admin.
 function secretUsers(env) {
   try {
-    return JSON.parse(env.ADMIN_USERS || "[]").map((u) => ({ ...u, email: String(u.email).toLowerCase(), role: "owner", status: "active", fixed: true }));
+    return JSON.parse(env.ADMIN_USERS || "[]").map((u) => ({ ...u, email: String(u.email).toLowerCase(), role: "admin", status: "active", fixed: true }));
   } catch (e) {
     return [];
   }
@@ -130,7 +137,24 @@ async function findUser(env, email) {
   return secretUsers(env).find((u) => u.email === email) || (await storedUsers(env)).find((u) => u.email === email) || null;
 }
 const isActive = (u) => !!u && u.status === "active";
-const publicUser = (u) => ({ email: u.email, name: u.name || "", role: u.role, status: u.status, fixed: !!u.fixed, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
+const normRole = (r) => (r === "owner" ? "admin" : r);
+const publicUser = (u) => ({ email: u.email, name: u.name || "", role: normRole(u.role), status: u.status, fixed: !!u.fixed, via: u.via || "code", hasPassword: !!u.hash, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
+
+// Which login method did Cloudflare Access use? Asked from Cloudflare itself (get-identity) with the
+// person's own Access cookie; answer used only if it is about the same verified e-mail.
+async function accessVia(request, env, email) {
+  const m = (request.headers.get("cookie") || "").match(/(?:^|;\s*)CF_Authorization=([\w.-]+)/);
+  if (!m || !env.ACCESS_TEAM_DOMAIN) return "code";
+  try {
+    const r = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/get-identity`, { headers: { cookie: "CF_Authorization=" + m[1] } });
+    if (!r.ok) return "code";
+    const id = await r.json();
+    if (String(id.email || "").toLowerCase() !== email) return "code";
+    return PASSWORDLESS_IDPS.includes(String((id.idp && id.idp.type) || "").toLowerCase()) ? "google" : "code";
+  } catch (e) {
+    return "code";
+  }
+}
 async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 20000;
   const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -229,10 +253,11 @@ export default {
     if (!email) return json({ message: "access required" }, 401);
     const user = await findUser(env, email);
 
+    const via = route === "me" || route === "register" || route === "login" ? await accessVia(request, env, email) : null;
     if (route === "me" && request.method === "GET") {
-      if (!user) return json({ email, status: "new" });
+      if (!user) return json({ email, status: "new", via });
       const s = isActive(user) ? await readSession(request, env) : null;
-      return json({ email, status: user.status, role: user.role, name: user.name || "", session: !!(s && s.e === email) });
+      return json({ email, status: user.status, role: normRole(user.role), name: user.name || "", via, needsPassword: via !== "google", hasPassword: !!user.hash, session: !!(s && s.e === email) });
     }
 
     // Registration request: only for a proven e-mail that has no account yet
@@ -243,10 +268,11 @@ export default {
       const name = String(body.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60);
       const password = String(body.password || "");
       if (!name) return json({ message: "name required" }, 400);
-      if (password.length < MIN_PASSWORD || password.length > 200) return json({ message: "password too short", min: MIN_PASSWORD }, 400);
+      // through Google the password is optional (only needed to sign in with the e-mail code later)
+      if ((via !== "google" || password) && (password.length < MIN_PASSWORD || password.length > 200)) return json({ message: "password too short", min: MIN_PASSWORD }, 400);
       const list = await storedUsers(env);
       if (list.filter((u) => u.status === "pending").length >= MAX_PENDING) return json({ message: "too many requests" }, 429);
-      list.push({ email, name, role: "editor", status: "pending", createdAt: new Date().toISOString(), ...(await hashPassword(password)) });
+      list.push({ email, name, role: "editor", status: "pending", via, createdAt: new Date().toISOString(), ...(password ? await hashPassword(password) : {}) });
       await saveUsers(env, list);
       log("register", { email });
       return json({ ok: true, status: "pending" }, 201);
@@ -264,6 +290,11 @@ export default {
         return json({ message: "locked", minutes: LOCK_MINUTES }, 429);
       }
       const body = await readBody(request);
+      if (via === "google") {
+        log("login_ok", { email, via });
+        return json({ ok: true, email, via }, 200, { "set-cookie": cookie(await makeSession(env, email), SESSION_HOURS * 3600) });
+      }
+      if (!user.hash) return json({ message: "use google", via }, 409);
       if (!body.password || !(await checkPassword(user, String(body.password)))) {
         await noteFail(env, email);
         log("login_fail", { email });
@@ -284,7 +315,7 @@ export default {
 
     // Team: owners see everyone and approve / reject / change role / remove
     if (route === "users") {
-      if (user.role !== "owner") return json({ message: "owners only" }, 403);
+      if (normRole(user.role) !== "admin") return json({ message: "admins only" }, 403);
       if (request.method === "GET") {
         const all = [...secretUsers(env), ...(await storedUsers(env)).filter((u) => !secretUsers(env).some((o) => o.email === u.email))];
         return json({ users: all.map(publicUser) });
@@ -294,14 +325,14 @@ export default {
         const target = String(body.email || "").toLowerCase();
         const action = String(body.action || "");
         if (target === email) return json({ message: "can't change yourself" }, 400);
-        if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main owner can't be changed here" }, 400);
+        if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main admin can't be changed here" }, 400);
         const list = await storedUsers(env);
         const i = list.findIndex((u) => u.email === target);
         if (i < 0) return json({ message: "not found" }, 404);
-        const role = body.role === undefined ? list[i].role : String(body.role);
+        const role = body.role === undefined ? normRole(list[i].role) : String(body.role);
         if (!ROLES.includes(role)) return json({ message: "bad role" }, 400);
         const stamp = { decidedAt: new Date().toISOString(), decidedBy: email };
-        if (action === "approve") list[i] = { ...list[i], status: "active", role, ...stamp };
+        if (action === "approve") list[i] = { ...list[i], status: "active", role: normRole(role), ...stamp };
         else if (action === "reject") list[i] = { ...list[i], status: "rejected", ...stamp };
         else if (action === "role") {
           if (list[i].status !== "active") return json({ message: "not active" }, 400);

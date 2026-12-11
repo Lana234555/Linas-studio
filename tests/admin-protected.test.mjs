@@ -32,6 +32,10 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   if (url.endsWith("/cdn-cgi/access/certs")) return new Response(JSON.stringify({ keys: [jwk] }));
+  if (url.endsWith("/cdn-cgi/access/get-identity")) {
+    const mail = Buffer.from(String(init.headers.cookie).split("=")[1], "base64url").toString();
+    return new Response(JSON.stringify({ email: mail, idp: { type: "google" } }));
+  }
   if (url.startsWith("https://api.github.com/")) {
     ghSeen.push(init.headers.authorization);
     if (url.includes("/contents/content.js")) return Response.json({ sha: "c1", content: fs.readFileSync(path.join(root, "content.js")).toString("base64") });
@@ -41,11 +45,13 @@ globalThis.fetch = async (url, init = {}) => {
   return realFetch(url, init);
 };
 let accessEmail = EMAIL; // who Cloudflare Access let through
+let viaGoogle = false; // which Access login method they used
 const srv = http.createServer(async (req, res) => {
   const u = req.url.split("?")[0];
   if (u.startsWith("/api/")) {
     const body = await new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
     const headers = { ...req.headers, "cf-access-jwt-assertion": await accessJwt(accessEmail) };
+    if (viaGoogle) headers.cookie = [headers.cookie, "CF_Authorization=" + Buffer.from(accessEmail).toString("base64url")].filter(Boolean).join("; ");
     const out = await worker.fetch(new Request(ORIGIN + req.url, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body }), env);
     res.writeHead(out.status, Object.fromEntries(out.headers));
     return res.end(Buffer.from(await out.arrayBuffer()));
@@ -112,13 +118,30 @@ await pg.fill("#passInput", NEW_PASS); await pg.click("#loginBtn");
 await pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
 out.newEditorIn = true;
 out.editorNoTeamTab = await pg.isHidden("#teamTab");
+// ── the same through Google: no password at all ──
+await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
+const GMAIL = "irina@studio-company.pl";
+accessEmail = GMAIL; viaGoogle = true; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+out.googleNoPasswordFields = await pg.isVisible("#regGoogle") && await pg.isHidden("#regPassBox");
+await shot("reg-6-google-form");
+await pg.fill("#regName", "Ірина"); await pg.click("#regBtn"); await pg.waitForSelector("#regWait", { state: "visible" });
+accessEmail = EMAIL; viaGoogle = false; await pg.reload(); await pg.waitForSelector("#loginForm", { state: "visible" });
+await pg.fill("#passInput", PASS); await pg.click("#loginBtn"); await pg.waitForSelector("#teamTab", { state: "visible", timeout: 8000 });
+await pg.click("#teamTab"); await pg.waitForSelector(".team-card.pending");
+out.googleRequestShown = /через Google/.test(await pg.textContent(".team-card.pending"));
+await pg.click(".team-card.pending .btn-teal"); await pg.waitForFunction(() => !document.querySelector(".team-card.pending"));
+await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
+accessEmail = GMAIL; viaGoogle = true; await pg.reload();
+await pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
+out.googleInWithoutPassword = true;
+await pg.click("#logoutBtn"); viaGoogle = false;
 await pg.setViewportSize({ width: 390, height: 844 });
-await pg.click("#logoutBtn"); accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
 await shot("reg-5-mobile");
 out.pageErrors = errs; out.cspViolations = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
 const pass = out.emailPrefilledReadonly[1] && out.setupHidden && /Невірний/.test(out.wrongPassword) && out.cookieHttpOnly && !out.tokenInBrowser && out.githubCalledWithServerKeyOnly
-  && out.regShown && /не збігаються/.test(out.regMismatch) && /чекаємо/.test(out.pendingAfterReload) && out.approvedInTeam.includes(NEW) && out.badgeGone && out.editorNoTeamTab
+  && out.regShown && /не збігаються/.test(out.regMismatch) && /чекаємо/.test(out.pendingAfterReload) && out.approvedInTeam.includes(NEW) && out.badgeGone && out.editorNoTeamTab && out.googleNoPasswordFields && out.googleRequestShown && out.googleInWithoutPassword
   && !errs.length && !csp.length;
 console.log(pass ? "PASS" : "FAIL"); process.exit(pass ? 0 : 1);

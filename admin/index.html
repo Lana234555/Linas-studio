@@ -59,12 +59,15 @@
       <div id="regBox" class="reg-box" hidden>
         <div class="reg-head">
           <b>Вас ще немає в команді сайту</b>
-          <span class="muted">Пошту <b id="regEmail"></b> підтверджено кодом. Заповніть коротку заявку, і власник сайту її схвалить.</span>
+          <span class="muted">Пошту <b id="regEmail"></b> <span id="regHow">підтверджено кодом</span>. Заповніть коротку заявку, і адміністратор сайту її схвалить.</span>
         </div>
         <form id="regForm" autocomplete="on">
           <label class="field"><span>Ваше ім'я</span><input type="text" id="regName" maxlength="60" placeholder="Напр. Олена" autocomplete="name" required /></label>
-          <label class="field"><span>Придумайте пароль (мінімум 12 символів, напр. 3–4 випадкові слова)</span><input type="password" id="regPass" minlength="12" autocomplete="new-password" required /></label>
-          <label class="field"><span>Пароль ще раз</span><input type="password" id="regPass2" minlength="12" autocomplete="new-password" required /></label>
+          <p class="reg-google" id="regGoogle" hidden>✓ Ви увійшли через <b>Google</b>, тому пароль не потрібен. Наступного разу просто натисніть «Google».</p>
+          <div id="regPassBox">
+            <label class="field"><span>Придумайте пароль (мінімум 12 символів, напр. 3–4 випадкові слова). Він потрібен, бо ви увійшли кодом з пошти, а не через Google.</span><input type="password" id="regPass" minlength="12" autocomplete="new-password" required /></label>
+            <label class="field"><span>Пароль ще раз</span><input type="password" id="regPass2" minlength="12" autocomplete="new-password" required /></label>
+          </div>
           <button class="btn btn-teal" id="regBtn" type="submit">Надіслати заявку →</button>
         </form>
         <p class="error" id="regError" hidden></p>
@@ -73,7 +76,7 @@
         <span class="reg-wait-ico" aria-hidden="true">⏳</span>
         <div>
           <b id="regWaitTitle">Заявку надіслано</b>
-          <p class="muted" id="regWaitText">Власник сайту має її схвалити. Після цього оновіть сторінку й увійдіть зі своїм паролем.</p>
+          <p class="muted" id="regWaitText">Адміністратор сайту має її схвалити. Після цього оновіть сторінку.</p>
           <button class="btn btn-ghost btn-small" type="button" id="regRefresh">Перевірити ще раз</button>
         </div>
       </div>

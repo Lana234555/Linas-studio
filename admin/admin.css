@@ -1216,3 +1216,5 @@ body {
   .team-card { grid-template-columns: 1fr; }
   .team-card .trow-actions { justify-content: flex-start; }
 }
+.reg-google { margin: 0 0 18px; padding: 12px 16px; border-radius: 14px; background: rgba(47, 210, 122, 0.1); border: 1px solid rgba(47, 210, 122, 0.4); color: var(--white); line-height: 1.5; }
+.badge.team-google { background: #fff; color: #1f1f1f; }
