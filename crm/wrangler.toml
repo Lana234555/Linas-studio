@@ -1,0 +1,38 @@
+name = "linas-crm"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Simple web interface (public/) is served by the same Worker.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "linas-crm"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Every 5 minutes: due reminders + automatic lesson reminders.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+# Cloudflare Zero Trust team domain, e.g. "linas.cloudflareaccess.com"
+ACCESS_TEAM_DOMAIN = ""
+# "Application Audience (AUD) Tag" of the Access application for crm.linasmusicgroup.org
+ACCESS_AUD = ""
+# Emails that become admins on first login (comma separated)
+ADMIN_EMAILS = ""
+# Sites allowed to send leads to /api/public/lead
+ALLOWED_ORIGINS = "https://linasmusicgroup.org,https://www.linasmusicgroup.org"
+TIMEZONE = "Europe/Warsaw"
+# Client self-booking page (also used for the Telegram bot button)
+BOOKING_URL = "https://crm.linasmusicgroup.org/book/"
+# Secrets (set with `wrangler secret put NAME`, never here):
+#   TURNSTILE_SECRET        — spam protection for the site form
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET
+#   INSTAGRAM_TOKEN, INSTAGRAM_ACCOUNT_ID, INSTAGRAM_APP_SECRET, INSTAGRAM_VERIFY_TOKEN
+#   ANTHROPIC_API_KEY       — AI helper (drafts are never sent automatically)
+#   GOOGLE_SERVICE_ACCOUNT  — JSON key of a Google service account (Sheets API)

@@ -1,0 +1,19 @@
+{
+  "name": "linas-crm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply linas-crm --local",
+    "db:migrate:remote": "wrangler d1 migrations apply linas-crm --remote",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js",
+    "build:demo": "python3 scripts/build-demo.py"
+  },
+  "devDependencies": {
+    "wrangler": "^4.13.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  }
+}
