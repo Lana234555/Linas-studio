@@ -32,6 +32,10 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   if (url.endsWith("/cdn-cgi/access/certs")) return new Response(JSON.stringify({ keys: [jwk] }));
+  if (url.endsWith("/cdn-cgi/access/get-identity")) {
+    const mail = Buffer.from(String(init.headers.cookie).split("=")[1], "base64url").toString();
+    return new Response(JSON.stringify({ email: mail, idp: { type: "google" } }));
+  }
   if (url.startsWith("https://api.github.com/")) {
     ghSeen.push(init.headers.authorization);
     if (url.includes("/contents/content.js")) return Response.json({ sha: "c1", content: fs.readFileSync(path.join(root, "content.js")).toString("base64") });
@@ -41,11 +45,13 @@ globalThis.fetch = async (url, init = {}) => {
   return realFetch(url, init);
 };
 let accessEmail = EMAIL; // who Cloudflare Access let through
+let viaGoogle = false; // which Access login method they used
 const srv = http.createServer(async (req, res) => {
   const u = req.url.split("?")[0];
   if (u.startsWith("/api/")) {
     const body = await new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
     const headers = { ...req.headers, "cf-access-jwt-assertion": await accessJwt(accessEmail) };
+    if (viaGoogle) headers.cookie = [headers.cookie, "CF_Authorization=" + Buffer.from(accessEmail).toString("base64url")].filter(Boolean).join("; ");
     const out = await worker.fetch(new Request(ORIGIN + req.url, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body }), env);
     res.writeHead(out.status, Object.fromEntries(out.headers));
     return res.end(Buffer.from(await out.arrayBuffer()));
@@ -57,7 +63,7 @@ const srv = http.createServer(async (req, res) => {
   fs.createReadStream(f).pipe(res);
 }).listen(PORT);
 
-const b = await chromium.launch(); const ctx = await b.newContext(); const pg = await ctx.newPage();
+const b = await chromium.launch(); const ctx = await b.newContext({ deviceScaleFactor: process.env.SHOTS_DIR ? 2 : 1 }); const pg = await ctx.newPage();
 const errs = [], csp = [];
 pg.on("pageerror", (e) => errs.push(e.message));
 pg.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text().slice(0, 160)); });
@@ -80,10 +86,62 @@ await pg.reload(); await pg.waitForSelector(".tab", { state: "visible", timeout:
 out.reloadKeepsSession = true;
 await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
 out.logoutShowsLogin = true;
-accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForTimeout(800);
-out.strangerMessage = await pg.textContent("#loginError");
+// ── registration: a new e-mail passes the code, sends a request, the owner approves it ──
+const SHOTS = process.env.SHOTS_DIR;
+const shot = async (name) => { if (!SHOTS) return; await pg.waitForTimeout(700); await pg.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage: false }); };
+const NEW = "olena@example.com", NEW_PASS = "olena long password 1";
+accessEmail = NEW; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+out.regShown = await pg.isHidden("#loginForm") && (await pg.textContent("#regEmail")) === NEW;
+await shot("reg-1-form");
+await pg.fill("#regName", "Олена"); await pg.fill("#regPass", NEW_PASS); await pg.fill("#regPass2", "different password!");
+await pg.click("#regBtn"); out.regMismatch = await pg.textContent("#regError");
+await pg.fill("#regPass2", NEW_PASS); await pg.click("#regBtn");
+await pg.waitForSelector("#regWait", { state: "visible" });
+await shot("reg-2-sent");
+await pg.reload(); await pg.waitForSelector("#regWait", { state: "visible" });
+out.pendingAfterReload = await pg.textContent("#regWaitTitle");
+accessEmail = EMAIL; await pg.reload(); await pg.waitForSelector("#loginForm", { state: "visible" });
+await pg.fill("#passInput", PASS); await pg.click("#loginBtn");
+await pg.waitForSelector("#teamTab", { state: "visible", timeout: 8000 });
+await pg.waitForFunction(() => document.getElementById("teamCount").textContent === "1");
+out.ownerSeesBadge = true;
+await pg.click("#teamTab"); await pg.waitForSelector(".team-card.pending");
+await shot("reg-3-team-request");
+await pg.click(".team-card.pending .btn-teal"); await pg.waitForFunction(() => !document.querySelector(".team-card.pending"));
+out.approvedInTeam = await pg.$$eval(".team-card .trow-role", (xs) => xs.map((x) => x.textContent));
+out.badgeGone = await pg.isHidden("#teamCount");
+await pg.evaluate(() => document.querySelectorAll(".group")[1].scrollIntoView({ block: "start" }));
+await shot("reg-4-team-approved");
+await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
+accessEmail = NEW; await pg.reload(); await pg.waitForSelector("#loginForm", { state: "visible" });
+await pg.fill("#passInput", NEW_PASS); await pg.click("#loginBtn");
+await pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
+out.newEditorIn = true;
+out.editorNoTeamTab = await pg.isHidden("#teamTab");
+// ── the same through Google: no password at all ──
+await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
+const GMAIL = "irina@studio-company.pl";
+accessEmail = GMAIL; viaGoogle = true; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+out.googleNoPasswordFields = await pg.isVisible("#regGoogle") && await pg.isHidden("#regPassBox");
+await shot("reg-6-google-form");
+await pg.fill("#regName", "Ірина"); await pg.click("#regBtn"); await pg.waitForSelector("#regWait", { state: "visible" });
+accessEmail = EMAIL; viaGoogle = false; await pg.reload(); await pg.waitForSelector("#loginForm", { state: "visible" });
+await pg.fill("#passInput", PASS); await pg.click("#loginBtn"); await pg.waitForSelector("#teamTab", { state: "visible", timeout: 8000 });
+await pg.click("#teamTab"); await pg.waitForSelector(".team-card.pending");
+out.googleRequestShown = /через Google/.test(await pg.textContent(".team-card.pending"));
+await pg.click(".team-card.pending .btn-teal"); await pg.waitForFunction(() => !document.querySelector(".team-card.pending"));
+await pg.click("#logoutBtn"); await pg.waitForSelector("#loginForm", { state: "visible" });
+accessEmail = GMAIL; viaGoogle = true; await pg.reload();
+await pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
+out.googleInWithoutPassword = true;
+await pg.click("#logoutBtn"); viaGoogle = false;
+await pg.setViewportSize({ width: 390, height: 844 });
+accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
+await shot("reg-5-mobile");
 out.pageErrors = errs; out.cspViolations = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
-const pass = out.emailPrefilledReadonly[1] && out.setupHidden && /Невірний/.test(out.wrongPassword) && out.cookieHttpOnly && !out.tokenInBrowser && out.githubCalledWithServerKeyOnly && /не має доступу/.test(out.strangerMessage) && !errs.length && !csp.length;
+const pass = out.emailPrefilledReadonly[1] && out.setupHidden && /Невірний/.test(out.wrongPassword) && out.cookieHttpOnly && !out.tokenInBrowser && out.githubCalledWithServerKeyOnly
+  && out.regShown && /не збігаються/.test(out.regMismatch) && /чекаємо/.test(out.pendingAfterReload) && out.approvedInTeam.includes(NEW) && out.badgeGone && out.editorNoTeamTab && out.googleNoPasswordFields && out.googleRequestShown && out.googleInWithoutPassword
+  && !errs.length && !csp.length;
 console.log(pass ? "PASS" : "FAIL"); process.exit(pass ? 0 : 1);

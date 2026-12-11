@@ -42,7 +42,7 @@ async function makeUser() {
   await pg.click('#loginBtn'); await pg.waitForTimeout(2500);
   const wrongShown = await pg.isVisible('#loginError');
   await pg.fill('#passInput', PASS); await pg.click('#loginBtn'); await pg.waitForTimeout(3000);
-  const tabs = await pg.$$eval('.tab', ts => ts.map(t => t.dataset.tab));
+  const tabs = await pg.$$eval('.tab:not([hidden])', ts => ts.map(t => t.dataset.tab));
   const tabResults = {};
   for (const t of tabs) { await pg.click(`.tab[data-tab="${t}"]`); await pg.waitForTimeout(400); tabResults[t] = await pg.evaluate(() => (document.querySelector('#view') || document.body).innerText.length); }
   await pg.click('.tab[data-tab="gallery"]'); await pg.waitForTimeout(300);
