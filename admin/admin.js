@@ -2990,6 +2990,9 @@
       state.content.events = state.content.events || [];
       loadDraft();
       $("loadingView").hidden = true;
+      // a late answer from the login screen (e.g. a second «Увійти» click) must not leave its layout on
+      document.body.classList.remove("login-mode");
+      $("loginView").hidden = true;
       $("tabs").hidden = false;
       $("teamTab").hidden = !(API && state.me && state.me.role === "admin");
       if ($("teamTab").hidden && state.tab === "team") state.tab = "events";
@@ -3183,17 +3186,21 @@
     b.setAttribute("maxlength", i === 0 ? "6" : "1");
   });
   const codeCall = (body) => fetch(API_BASE + "login/code", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  let codeBusy = false;
   $("codeForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    // one check at a time, and none once we're in (auto-submit + a click on «Увійти» must not send twice)
+    if (codeBusy || $("codeBox").hidden) return;
     const code = codeBoxes().map((b) => b.value).join("");
     const err = (t) => { $("codeError").textContent = t; $("codeError").hidden = !t; };
     if (code.length !== 6) return err("Введіть усі 6 цифр.");
-    if ($("codeBtn").disabled) return;
     err("");
+    codeBusy = true;
     busy($("codeBtn"), true, "Перевіряю…");
     const r = await codeCall({ email: $("codeBox").dataset.email, code });
+    if (r && r.ok) { $("codeBox").hidden = true; await enterApi(); busy($("codeBtn"), false); codeBusy = false; return; }
     busy($("codeBtn"), false);
-    if (r && r.ok) return enterApi();
+    codeBusy = false;
     codeBoxes().forEach((b) => (b.value = ""));
     codeBoxes()[0].focus();
     if (!r) return err("Немає зв'язку. Перевірте інтернет і спробуйте ще раз.");

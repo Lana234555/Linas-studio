@@ -180,8 +180,12 @@ await M.pg.waitForSelector("#codeError", { state: "visible" });
 out.wrongCode = await M.pg.textContent("#codeError");
 await M.pg.locator("#codeRow .code-box").first().focus();
 await M.pg.keyboard.type(code);
+await M.pg.click("#codeBtn", { force: true }).catch(() => {}); // people also press «Увійти» after the code auto-submits
+await M.pg.keyboard.press("Enter").catch(() => {});
 await M.pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
-out.inWithCode = true;
+await M.pg.waitForTimeout(1500);
+out.inWithCode = await M.pg.evaluate(() => !document.body.classList.contains("login-mode") && document.getElementById("loginView").hidden);
+await shot(M.pg, "after-code");
 out.errors = errs; out.csp = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
