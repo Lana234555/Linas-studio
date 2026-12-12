@@ -138,7 +138,13 @@ async function findUser(env, email) {
 }
 const isActive = (u) => !!u && u.status === "active";
 const normRole = (r) => (r === "owner" ? "admin" : r);
-const publicUser = (u) => ({ email: u.email, name: u.name || "", role: normRole(u.role), status: u.status, fixed: !!u.fixed, via: u.via || "code", hasPassword: !!u.hash, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
+// The main admin: the record marked main, else the first active admin (so a seed without the flag works).
+function mainEmail(list) {
+  const admins = list.filter((u) => u.status === "active" && normRole(u.role) === "admin");
+  const m = admins.find((u) => u.main) || admins[0];
+  return m ? m.email : null;
+}
+const publicUser = (u, main) => ({ email: u.email, name: u.name || "", role: normRole(u.role), status: u.status, fixed: !!u.fixed, main: !!u.fixed || u.email === main, via: u.via || "code", hasPassword: !!u.hash, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
 
 // Which login method did Cloudflare Access use? Asked from Cloudflare itself (get-identity) with the
 // person's own Access cookie; answer used only if it is about the same verified e-mail.
@@ -257,7 +263,8 @@ export default {
     if (route === "me" && request.method === "GET") {
       if (!user) return json({ email, status: "new", via });
       const s = isActive(user) ? await readSession(request, env) : null;
-      return json({ email, status: user.status, role: normRole(user.role), name: user.name || "", via, needsPassword: via !== "google", hasPassword: !!user.hash, session: !!(s && s.e === email) });
+      const isMain = !!user.fixed || (!secretUsers(env).length && user.status === "active" && mainEmail(await storedUsers(env)) === email);
+      return json({ email, status: user.status, role: normRole(user.role), main: isMain, name: user.name || "", via, needsPassword: via !== "google", hasPassword: !!user.hash, session: !!(s && s.e === email) });
     }
 
     // Registration request: only for a proven e-mail that has no account yet
@@ -313,25 +320,53 @@ export default {
     const s = await readSession(request, env);
     if (!s || s.e !== email) return json({ message: "login required" }, 401);
 
-    // Team: owners see everyone and approve / reject / change role / remove
+    // Team: admins see everyone and approve / reject / change role / remove; the main admin can transfer
+    // the main role to someone else and then leave. There is always at least one admin.
     if (route === "users") {
+      const stored = await storedUsers(env);
+      const fixedMain = secretUsers(env)[0];
+      const main = fixedMain ? fixedMain.email : mainEmail(stored);
+      const body = request.method === "POST" ? await readBody(request) : {};
+      // Leaving the team yourself: allowed for everyone except the main admin (transfer first)
+      if (request.method === "POST" && body.action === "leave") {
+        if (String(body.email || "").toLowerCase() !== email) return json({ message: "only yourself" }, 400);
+        if (user.fixed) return json({ message: "main admin is set in server settings (ADMIN_USERS)" }, 400);
+        if (email === main) return json({ message: "transfer main admin first" }, 409);
+        const rest = stored.filter((u) => u.email !== email);
+        await saveUsers(env, rest);
+        log("team_leave", { email });
+        return json({ ok: true, left: true }, 200, { "set-cookie": cookie("", 0) });
+      }
       if (normRole(user.role) !== "admin") return json({ message: "admins only" }, 403);
       if (request.method === "GET") {
-        const all = [...secretUsers(env), ...(await storedUsers(env)).filter((u) => !secretUsers(env).some((o) => o.email === u.email))];
-        return json({ users: all.map(publicUser) });
+        const all = [...secretUsers(env), ...stored.filter((u) => !secretUsers(env).some((o) => o.email === u.email))];
+        return json({ users: all.map((u) => publicUser(u, main)), me: email });
       }
       if (request.method === "POST") {
-        const body = await readBody(request);
         const target = String(body.email || "").toLowerCase();
         const action = String(body.action || "");
-        if (target === email) return json({ message: "can't change yourself" }, 400);
-        if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main admin can't be changed here" }, 400);
-        const list = await storedUsers(env);
+        if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main admin from server settings can't be changed here" }, 400);
+        const list = stored;
         const i = list.findIndex((u) => u.email === target);
         if (i < 0) return json({ message: "not found" }, 404);
+        const stamp = { decidedAt: new Date().toISOString(), decidedBy: email };
+        if (target === email) return json({ message: "can't change yourself" }, 400);
+        if (action === "transfer") {
+          // Only the main admin hands over the main role; the receiver becomes admin, the giver stays admin
+          if (email !== main) return json({ message: "only the main admin can transfer" }, 403);
+          if (fixedMain) return json({ message: "main admin is set in server settings (ADMIN_USERS)" }, 400);
+          if (list[i].status !== "active") return json({ message: "not active" }, 400);
+          list.forEach((u) => delete u.main);
+          list[i] = { ...list[i], role: "admin", main: true, ...stamp };
+          const me = list.findIndex((u) => u.email === email);
+          if (me >= 0) list[me] = { ...list[me], role: "admin" };
+          await saveUsers(env, list);
+          log("team_transfer", { from: email, to: target });
+          return json({ ok: true, user: publicUser(list[i], target) });
+        }
+        if (target === main) return json({ message: "the main admin can't be changed; they can transfer the role" }, 400);
         const role = body.role === undefined ? normRole(list[i].role) : String(body.role);
         if (!ROLES.includes(role)) return json({ message: "bad role" }, 400);
-        const stamp = { decidedAt: new Date().toISOString(), decidedBy: email };
         if (action === "approve") list[i] = { ...list[i], status: "active", role: normRole(role), ...stamp };
         else if (action === "reject") list[i] = { ...list[i], status: "rejected", ...stamp };
         else if (action === "role") {
@@ -339,9 +374,11 @@ export default {
           list[i] = { ...list[i], role };
         } else if (action === "remove") list.splice(i, 1);
         else return json({ message: "bad action" }, 400);
+        // never leave the team without an admin
+        if (!mainEmail(list) && !secretUsers(env).length) return json({ message: "at least one admin must stay" }, 409);
         await saveUsers(env, list);
         log("team_" + action, { by: email, email: target, role });
-        return json({ ok: true, user: list[i] && list[i].email === target ? publicUser(list[i]) : null });
+        return json({ ok: true, user: list[i] && list[i].email === target ? publicUser(list[i], fixedMain ? fixedMain.email : mainEmail(list)) : null });
       }
       return json({ message: "not found" }, 404);
     }

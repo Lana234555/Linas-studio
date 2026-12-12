@@ -138,10 +138,37 @@ await pg.click("#logoutBtn"); viaGoogle = false;
 await pg.setViewportSize({ width: 390, height: 844 });
 accessEmail = "stranger@example.com"; await pg.reload(); await pg.waitForSelector("#regBox", { state: "visible" });
 await shot("reg-5-mobile");
+// ── main admin lives in KV (ADMIN_USERS empty): transfer the main role, then leave ──
+await pg.setViewportSize({ width: 1280, height: 720 });
+env.ADMIN_USERS = "[]";
+const MAIN = "lana.main@gmail.com", NEXT = "next.admin@studio-company.pl";
+kv.set("users:v1", JSON.stringify([
+  { email: MAIN, name: "Лана", role: "admin", status: "active", main: true, via: "google" },
+  { email: NEXT, name: "Марта", role: "editor", status: "active", via: "google" },
+]));
+accessEmail = MAIN; viaGoogle = true; await pg.reload();
+await pg.waitForSelector("#teamTab", { state: "visible", timeout: 8000 });
+await pg.click("#teamTab"); await pg.waitForSelector(".team-card .btn-gold");
+await shot("main-1-team");
+await pg.click(".team-card .btn-gold"); await pg.waitForSelector(".transfer-row");
+await pg.click(".transfer-row"); await shot("main-2-transfer-pick");
+await pg.click(".transfer-box .btn-teal"); await pg.waitForSelector(".del-box .btn-teal");
+await pg.click(".del-box .btn-teal");
+await pg.waitForSelector("text=Вийти з команди");
+const stored = JSON.parse(kv.get("users:v1"));
+out.transferred = stored.find((u) => u.email === NEXT).main === true && stored.find((u) => u.email === NEXT).role === "admin" && !stored.find((u) => u.email === MAIN).main;
+await shot("main-3-after-transfer");
+await pg.click("text=Вийти з команди"); await pg.click(".del-box .btn-danger");
+await pg.waitForSelector("#regBox", { state: "visible", timeout: 8000 });
+out.leftTeam = !JSON.parse(kv.get("users:v1")).some((u) => u.email === MAIN);
+accessEmail = NEXT; await pg.reload(); await pg.waitForSelector("#teamTab", { state: "visible", timeout: 8000 });
+await pg.click("#teamTab"); await pg.waitForSelector(".team-card");
+out.newMainCannotLeave = !(await pg.$("text=Вийти з команди")) && !!(await pg.$(".team-card .btn-gold"));
+viaGoogle = false;
 out.pageErrors = errs; out.cspViolations = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
 const pass = out.emailPrefilledReadonly[1] && out.setupHidden && /Невірний/.test(out.wrongPassword) && out.cookieHttpOnly && !out.tokenInBrowser && out.githubCalledWithServerKeyOnly
-  && out.regShown && /не збігаються/.test(out.regMismatch) && /чекаємо/.test(out.pendingAfterReload) && out.approvedInTeam.includes(NEW) && out.badgeGone && out.editorNoTeamTab && out.googleNoPasswordFields && out.googleRequestShown && out.googleInWithoutPassword
+  && out.regShown && /не збігаються/.test(out.regMismatch) && /чекаємо/.test(out.pendingAfterReload) && out.approvedInTeam.includes(NEW) && out.badgeGone && out.editorNoTeamTab && out.transferred && out.leftTeam && out.newMainCannotLeave && out.googleNoPasswordFields && out.googleRequestShown && out.googleInWithoutPassword
   && !errs.length && !csp.length;
 console.log(pass ? "PASS" : "FAIL"); process.exit(pass ? 0 : 1);

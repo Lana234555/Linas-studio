@@ -77,7 +77,7 @@ test("e-mail that passed Access but is not an admin: /me says «new», everythin
 test("GitHub needs the password session", async () => {
   assert.equal((await call("github/repos/Lana234555/linas-studio/contents/content.js")).status, 401);
   const me = await call("me");
-  assert.deepEqual(me.json, { email: EMAIL, status: "active", role: "admin", name: "", via: "code", needsPassword: true, hasPassword: true, session: false });
+  assert.deepEqual(me.json, { email: EMAIL, status: "active", role: "admin", main: true, name: "", via: "code", needsPassword: true, hasPassword: true, session: false });
 });
 test("wrong password → 401, five failures lock the login", async () => {
   kv.clear();
@@ -213,4 +213,56 @@ test("Google sign-in: register without password, approved → in without passwor
   // the main admin coming through Google needs no password either
   assert.equal((await call("login", { method: "POST", cookie: "CF_Authorization=g_at_" + Buffer.from(EMAIL).toString("base64url"), body: {} })).status, 200);
   kv.clear();
+});
+
+// ── Main admin lives in KV (ADMIN_USERS empty): transfer, leave, never zero admins ──
+test("main admin transfers the role to a new admin, then leaves; the last admin can't leave", async () => {
+  const saved = env.ADMIN_USERS;
+  env.ADMIN_USERS = "[]";
+  kv.clear();
+  const LANA = "lana.main@gmail.com", NEWADM = "new.admin@company.pl", ED = "editor@company.pl";
+  const g = (m) => "CF_Authorization=g_at_" + Buffer.from(m).toString("base64url");
+  // seeded the way the deploy does it: Google-only main admin, no password
+  kv.set("users:v1", JSON.stringify([{ email: LANA, name: "Лана", role: "admin", status: "active", main: true, via: "google" }]));
+  const as = async (m) => {
+    const r = await call("login", { method: "POST", token: await jwt({ email: m }), cookie: g(m), body: {} });
+    assert.equal(r.status, 200, m);
+    const ck = r.setCookie.split(";")[0];
+    return (path, opt = {}) => call(path, { ...opt, token: jwtCache[m], cookie: ck + "; " + g(m) });
+  };
+  const jwtCache = {};
+  for (const m of [LANA, NEWADM, ED]) jwtCache[m] = await jwt({ email: m });
+  const lana = await as(LANA);
+  assert.equal((await lana("me")).json.main, true);
+  // the main admin can't leave or demote themselves before a transfer
+  assert.equal((await lana("users", { method: "POST", body: { action: "leave", email: LANA } })).status, 409);
+  assert.equal((await lana("users", { method: "POST", body: { action: "role", email: LANA, role: "editor" } })).status, 400);
+  // two people register via Google, Lana approves one as editor, one as admin
+  for (const m of [NEWADM, ED]) assert.equal((await call("register", { method: "POST", token: jwtCache[m], cookie: g(m), body: { name: m } })).status, 201);
+  assert.equal((await lana("users", { method: "POST", body: { action: "approve", email: NEWADM, role: "admin" } })).status, 200);
+  assert.equal((await lana("users", { method: "POST", body: { action: "approve", email: ED, role: "editor" } })).status, 200);
+  const na = await as(NEWADM), ed = await as(ED);
+  // a normal admin can't transfer or touch the main admin
+  assert.equal((await na("users", { method: "POST", body: { action: "transfer", email: ED } })).status, 403);
+  assert.equal((await na("users", { method: "POST", body: { action: "remove", email: LANA } })).status, 400);
+  assert.equal((await ed("users")).status, 403);
+  // transfer
+  assert.equal((await lana("users", { method: "POST", body: { action: "transfer", email: NEWADM } })).status, 200);
+  const list = (await na("users")).json.users;
+  assert.equal(list.find((u) => u.email === NEWADM).main, true);
+  assert.equal(list.find((u) => u.email === LANA).main, false);
+  assert.equal((await lana("me")).json.main, false);
+  // now Lana leaves; her session stops working at once
+  const left = await lana("users", { method: "POST", body: { action: "leave", email: LANA } });
+  assert.equal(left.status, 200); assert.match(left.setCookie, /Max-Age=0/);
+  assert.equal((await lana("github/repos/Lana234555/linas-studio/commits")).status, 403);
+  assert.equal((await call("me", { token: jwtCache[LANA], cookie: g(LANA) })).json.status, "new");
+  // the new main admin can't leave while being main; the editor can leave
+  assert.equal((await na("users", { method: "POST", body: { action: "leave", email: NEWADM } })).status, 409);
+  assert.equal((await ed("users", { method: "POST", body: { action: "leave", email: NEWADM } })).status, 400); // only yourself
+  assert.equal((await ed("users", { method: "POST", body: { action: "leave", email: ED } })).status, 200); // an editor may leave
+  // the new main admin is the only admin left: can't be demoted by anyone, team never without an admin
+  assert.equal((await na("users")).json.users.length, 1);
+  kv.clear();
+  env.ADMIN_USERS = saved;
 });
