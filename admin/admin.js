@@ -2493,6 +2493,49 @@
         h("div", { class: "trow-name" }, u.name || u.email.split("@")[0]),
         h("div", { class: "trow-role" }, u.email)));
   }
+  // The main admin hands the main role to another team member, then can leave
+  function transferMain() {
+    const others = (state.team || []).filter((u) => u.status === "active" && u.email !== state.me.email);
+    if (!others.length) {
+      confirmBox("Поки нікому передати", "Спершу схваліть нову людину (заявку), а тоді передайте їй роль головного адміністратора.", "Зрозуміло", () => {});
+      return;
+    }
+    const close = () => ov.remove();
+    let picked = null;
+    const go = h("button", { class: "btn btn-teal", type: "button", disabled: true, onclick: () => {
+      const u = picked;
+      close();
+      confirmBox("Передати роль головного?", (u.name || u.email) + " стане головним адміністратором. Ви залишитеся адміністратором і зможете вийти з команди.", "Так, передати", async () => {
+        await teamAction(u, "transfer", undefined, (u.name || u.email) + " тепер головний адміністратор.");
+        state.me.main = false;
+      });
+    } }, "Далі →");
+    const list = h("div", { class: "transfer-list" }, others.map((u) => {
+      const row = h("label", { class: "transfer-row" },
+        h("input", { type: "radio", name: "transferTo", onchange: () => { picked = u; go.disabled = false; } }),
+        personHead(u),
+        h("span", { class: "badge team-badge " + u.role }, ROLE_NAMES[u.role] || u.role));
+      return row;
+    }));
+    const box = h("div", { class: "del-box transfer-box" },
+      h("div", { class: "del-ico" }, "👑"),
+      h("h3", null, "Кому передати роль головного?"),
+      h("p", { class: "muted" }, "Головного адміністратора не можна прибрати з команди. Коли передасте роль, ви зможете вийти, а новий головний керуватиме доступами."),
+      list,
+      h("div", { class: "del-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: close }, "Скасувати"), go));
+    const ov = h("div", { class: "del-overlay", onclick: (e) => { if (e.target === ov) close(); } }, box);
+    document.body.appendChild(ov);
+  }
+  async function leaveTeam() {
+    try {
+      await teamApi({ action: "leave", email: state.me.email });
+    } catch (e) {
+      toast("Не вдалося: " + e.message, true);
+      return;
+    }
+    toast("Ви вийшли з команди.");
+    setTimeout(() => location.reload(), 900);
+  }
   function renderTeam() {
     const view = $("teamView");
     const head = h("div", { class: "view-head" },
@@ -2530,7 +2573,13 @@
     active.forEach((u) => {
       const me = u.email === state.me.email;
       const actions = [];
-      if (!u.fixed && !me) {
+      if (me && u.main && !u.fixed) {
+        actions.push(h("button", { class: "btn btn-gold btn-small", type: "button", onclick: () => transferMain() }, "👑 Передати роль головного"));
+      }
+      if (me && !u.main) {
+        actions.push(h("button", { class: "btn btn-ghost btn-small danger-ghost", type: "button", onclick: () => confirmBox("Вийти з команди?", "Ви одразу втратите доступ до адмінки. Повернутися можна лише через нову заявку.", "Так, вийти", () => leaveTeam(), true) }, "Вийти з команди"));
+      }
+      if (!u.main && !me) {
         const other = u.role === "admin" ? "editor" : "admin";
         actions.push(h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: () => confirmBox("Змінити роль?", (u.name || u.email) + " стане: " + ROLE_NAMES[other].toLowerCase() + ". " + ROLE_HINTS[other] + ".", "Так, змінити", () => teamAction(u, "role", other, "Роль змінено.")) }, "Зробити: " + ROLE_NAMES[other].toLowerCase()));
         actions.push(h("button", { class: "btn btn-ghost btn-small danger-ghost", type: "button", onclick: () => confirmBox("Прибрати з команди?", (u.name || u.email) + " одразу втратить доступ до адмінки. Пізніше людина зможе подати нову заявку.", "Так, прибрати", () => teamAction(u, "remove", undefined, "Прибрано з команди."), true) }, "Прибрати"));
@@ -2541,7 +2590,7 @@
           h("span", { class: "badge team-badge " + u.role }, ROLE_NAMES[u.role] || u.role),
           u.via === "google" ? h("span", { class: "badge team-google", title: "Входить через Google" }, "G Google") : null,
           me ? h("span", { class: "badge st draft" }, "Це ви") : null,
-          u.fixed ? h("span", { class: "badge st draft", title: "Головний адміністратор задається в налаштуваннях сервера" }, "Головний") : null),
+          u.main ? h("span", { class: "badge team-main", title: u.fixed ? "Головний адміністратор задається в налаштуваннях сервера" : "Головний адміністратор: його не можна прибрати, він може передати цю роль іншому" }, "👑 Головний") : null),
         actions.length ? h("div", { class: "trow-actions" }, ...actions) : h("div")));
     });
 
