@@ -7,7 +7,7 @@ window.SITE_CONTENT = {
       "section": "vocal",
       "level": "top",
       "emoji": "🎤",
-      "photo": "photo/teachers/lina.jpg",
+      "photo": "photo/teachers/lyna-poverha-20261212-uqcd5.jpg",
       "text": {
         "ru": {
           "name": "Лина Поверга",
@@ -188,7 +188,7 @@ window.SITE_CONTENT = {
       "section": "vocal",
       "level": "basic",
       "emoji": "🎤",
-      "photo": "photo/teachers/ilona.jpg",
+      "photo": "photo/teachers/elena-liushnevskaia-20261212-npqlv.jpg",
       "text": {
         "ru": {
           "name": "Елена Люшневская",
@@ -1309,7 +1309,7 @@ window.SITE_CONTENT = {
     ]
   },
   "founder": {
-    "photo": "photo/site/founder.jpg",
+    "photo": "photo/about/founder-20261212-38t6b.jpg",
     "text": {
       "ru": {
         "title": "Лина Поверга —",
@@ -1501,6 +1501,59 @@ window.SITE_CONTENT = {
       "be": {
         "p1": "Сертыфікат на заняткі — ідэальны падарунак для тых, хто марыць спяваць, граць або адкрыць для сябе свет музыкі.",
         "p2": "Дзейнічае для любога кірунку: вакал, інструменты, майстар-класы."
+      }
+    }
+  },
+  "photoEdits": {
+    "photo/about/founder-20261212-38t6b.jpg": {
+      "orig": "photo/originals/founder-20261212-38t6b.jpg",
+      "s": {
+        "aspect": 0.85,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0.13428550119331742
+      }
+    },
+    "photo/teachers/lyna-poverha-20261212-uqcd5.jpg": {
+      "orig": "photo/originals/lyna-poverha-20261212-uqcd5.jpg",
+      "s": {
+        "aspect": 1.3333333333333333,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0.32335173031026254
+      }
+    },
+    "photo/teachers/elena-liushnevskaia-20261212-npqlv.jpg": {
+      "orig": "photo/originals/elena-liushnevskaia-20261212-npqlv.jpg",
+      "s": {
+        "aspect": 1.3333333333333333,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": -0.0005943280131264917,
+        "fy": 0
       }
     }
   }
