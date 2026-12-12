@@ -354,7 +354,7 @@
         .map(
           (s, i) => `
                 <div class="fstat">
-                  <div class="fstat-num"${s.gold ? ' style="color: var(--gold)"' : ""}>${esc(s.num)}</div>
+                  <div class="fstat-num"${s.gold ? ' style="color: var(--gold)"' : ""}>${/\{years\}/.test(s.num) ? esc(s.num.replace(/\{years\}/g, String(window.studioYears || new Date().getFullYear() - 2020))) : esc(s.num)}</div>
                   ${i18nEl("div", ' class="fstat-label"', "f.s" + i, txt(s.label))}
                 </div>`
         )

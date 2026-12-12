@@ -1,5 +1,16 @@
 // ── INTERNATIONALISATION ──
 (function () {
+  // Studio age counts itself: opened in 2020, so 2026 → 6 years, 2027 → 7 … ({years} in texts below).
+  const FOUNDED = 2020;
+  const YEARS = new Date().getFullYear() - FOUNDED;
+  const YEAR_WORDS = { ru: ["год", "года", "лет"], be: ["год", "гады", "гадоў"], pl: ["rok", "lata", "lat"], en: ["year", "years", "years"] };
+  function yearsText(lang) {
+    const w = YEAR_WORDS[lang] || YEAR_WORDS.ru;
+    const form = new Intl.PluralRules(YEAR_WORDS[lang] ? lang : "ru").select(YEARS);
+    return YEARS + " " + (form === "one" ? w[0] : form === "few" ? w[1] : w[2]);
+  }
+  window.studioYears = YEARS;
+  const fill = (val, lang) => (typeof val === "string" ? val.replace(/\{years\}/g, yearsText(lang)).replace(/\{year\}/g, String(new Date().getFullYear())) : val);
   const translations = {
     ru: {
       nav: {
@@ -15,7 +26,7 @@
       hero: {
         chip: "Музыкальная студия · Варшава",
         h1: "Развивай<br />свой <em>голос</em><br />с нами",
-        sub: "Вокал, инструменты, живые концерты и творческое сообщество. Растим и вдохновляем музыкантов любого уровня уже 5 лет.",
+        sub: "Вокал, инструменты, живые концерты и творческое сообщество. Растим и вдохновляем музыкантов любого уровня уже {years}.",
         cta1: "Пробный урок",
         cta2: "Наши преподаватели",
         badge1Label: "Сценический опыт",
@@ -210,7 +221,7 @@
       hero: {
         chip: "Music Studio · Warsaw · since 2020",
         h1: "Develop<br />your <em>voice</em><br />with us",
-        sub: "Vocals, instruments, live concerts and a creative community. We grow and inspire musicians of any level for 5 years.",
+        sub: "Vocals, instruments, live concerts and a creative community. We grow and inspire musicians of any level for {years}.",
         cta1: "Trial lesson",
         cta2: "Our teachers",
         badge1Label: "Stage experience",
@@ -405,7 +416,7 @@
       hero: {
         chip: "Музычная студыя · Варшава · з 2020",
         h1: "Развівай<br />свой <em>голас</em><br />з намі",
-        sub: "Вакал, інструменты, жывыя канцэрты і творчае супольніцтва. Развіваем і натхняем музыкаў любога ўзроўню ўжо 5 гадоў.",
+        sub: "Вакал, інструменты, жывыя канцэрты і творчае супольніцтва. Развіваем і натхняем музыкаў любога ўзроўню ўжо {years}.",
         cta1: "Пробны ўрок",
         cta2: "Нашы выкладчыкі",
         badge1Label: "Сцэнічны вопыт",
@@ -600,7 +611,7 @@
       hero: {
         chip: "Studio muzyczne · Warszawa · od 2020",
         h1: "Rozwijaj<br />swój <em>głos</em><br />z nami",
-        sub: "Wokal, instrumenty, koncerty na żywo i kreatywna społeczność. Rozwijamy i inspirujemy muzyków na każdym poziomie od 5 lat.",
+        sub: "Wokal, instrumenty, koncerty na żywo i kreatywna społeczność. Rozwijamy i inspirujemy muzyków na każdym poziomie od {years}.",
         cta1: "Lekcja próbna",
         cta2: "Nasi nauczyciele",
         badge1Label: "Doświadczenie sceniczne",
@@ -789,14 +800,16 @@
   function applyLang(lang) {
     const dict = translations[lang] || translations.ru;
     document.documentElement.lang = lang;
+    document.querySelectorAll("[data-year]").forEach((el) => { el.textContent = String(new Date().getFullYear()); });
+    document.querySelectorAll("[data-studio-years]").forEach((el) => { el.textContent = String(YEARS); });
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
-      const val = get(dict, el.dataset.i18n);
+      const val = fill(get(dict, el.dataset.i18n), lang);
       if (val !== undefined) el.textContent = val;
     });
 
     document.querySelectorAll("[data-i18n-html]").forEach((el) => {
-      const val = get(dict, el.dataset.i18nHtml);
+      const val = fill(get(dict, el.dataset.i18nHtml), lang);
       if (val !== undefined) el.innerHTML = val;
     });
 

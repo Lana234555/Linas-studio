@@ -1350,7 +1350,7 @@ window.SITE_CONTENT = {
     },
     "stats": [
       {
-        "num": "5+",
+        "num": "{years}",
         "gold": false,
         "label": {
           "ru": "лет студии",
