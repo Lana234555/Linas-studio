@@ -26,6 +26,8 @@
   const C = window.SITE_CONTENT;
   if (!C) return;
   const LANGS = ["ru", "en", "pl"];
+  // {years} / {year} in texts → studio age / current year (see i18n.js)
+  const fillYears = (s) => (window.i18n && window.i18n.fillYears ? window.i18n.fillYears(s) : s);
   const tr = {};
   LANGS.concat("be").forEach((l) => (tr[l] = { content: { t: {}, g: {}, p: {}, disc: {} } }));
 
@@ -267,7 +269,7 @@
     return out;
   }
   function i18nEl(tag, attrs, key, byLang) {
-    return `<${tag}${attrs} data-i18n="${put(key, byLang)}">${esc(byLang.ru || "")}</${tag}>`;
+    return `<${tag}${attrs} data-i18n="${put(key, byLang)}">${esc(fillYears(byLang.ru || ""))}</${tag}>`;
   }
   if (H) {
     const intro = document.querySelector('[data-content="halls-intro"]');
@@ -354,7 +356,7 @@
         .map(
           (s, i) => `
                 <div class="fstat">
-                  <div class="fstat-num"${s.gold ? ' style="color: var(--gold)"' : ""}>${esc(s.num)}</div>
+                  <div class="fstat-num"${s.gold ? ' style="color: var(--gold)"' : ""}>${esc(fillYears(s.num))}</div>
                   ${i18nEl("div", ' class="fstat-label"', "f.s" + i, txt(s.label))}
                 </div>`
         )

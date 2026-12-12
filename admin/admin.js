@@ -652,11 +652,18 @@
     ta.innerHTML = res;
     return (trCache[k] = ta.value);
   }
+  // {years} / {year} (studio age / current year, filled in on the site) must survive translation:
+  // swap them for numbers a translator keeps as they are, then put them back
+  const YEAR_TOKENS = [["{years}", "7391"], ["{year}", "7392"]];
   async function translateText(text, to) {
-    const chunks = trChunks(text);
+    let src = String(text);
+    YEAR_TOKENS.forEach(([tok, num]) => (src = src.split(tok).join(num)));
+    const chunks = trChunks(src);
     const out = [];
     for (const c of chunks) out.push(/^\s*$/.test(c) ? c : await trOne(c, to));
-    return out.join("").replace(/ +\n/g, "\n");
+    let res = out.join("").replace(/ +\n/g, "\n");
+    YEAR_TOKENS.forEach(([tok, num]) => (res = res.replace(new RegExp(num.split("").join("[\\s.,\u00a0]?"), "g"), tok)));
+    return res;
   }
   // objs: list of {ru,en,pl} objects whose values are strings or objects of strings
   function trJobs(objs, all) {
@@ -1593,6 +1600,17 @@
     draw();
     return h("div", null, langTabs((l) => { lang = l; draw(); }, lang, { objs: () => [textObj], redraw: draw }), box);
   }
+  // Tip about {years} / {year}: the site fills them in itself and they grow every year
+  function yearsHint() {
+    const I = window.i18n || {};
+    const y = I.currentYear ? I.currentYear() : new Date().getFullYear();
+    const age = y - (I.STUDIO_FOUNDED || 2020);
+    return h(
+      "p",
+      { class: "muted", style: "margin:0 0 12px" },
+      "💡 Роки студії рахуються самі: напишіть {years} — на сайті буде «" + age + "» (з 1 січня наступного року стане " + (age + 1) + "). {year} — поточний рік (" + y + "). Працює в будь-якому тексті й у цифрах, наприклад «{years}+»."
+    );
+  }
   function previewBtn(section) {
     return h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: () => preview(section) }, "👁 Переглянути на сайті");
   }
@@ -1791,7 +1809,7 @@
       });
       statsBox.appendChild(h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: () => { F.stats.push({ num: "", label: { ru: "", en: "", pl: "" } }); drawStats(); updateSavebar(); } }, "+ Додати число"));
     })();
-    view.appendChild(h("div", { class: "group" }, h("div", { class: "group-head" }, h("h3", null, "Цифри (5+, 20+, 500+)")), statsBox));
+    view.appendChild(h("div", { class: "group" }, h("div", { class: "group-head" }, h("h3", null, "Цифри (5+, 20+, 500+)")), yearsHint(), statsBox));
 
     view.appendChild(h("div", { class: "group" }, h("div", { class: "group-head" }, h("h3", null, "Жанри (плашки)")), langList(F.tags, { addLabel: "+ Додати жанр", onChange: updateSavebar })));
 
