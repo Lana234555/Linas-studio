@@ -2895,6 +2895,7 @@
 
   // ── boot ──
   async function start() {
+    document.body.classList.remove("login-mode");
     $("loginView").hidden = true;
     $("loadingView").hidden = false;
     try {
@@ -2920,11 +2921,13 @@
     } catch (e) {
       $("loadingView").hidden = true;
       if (API) { showLogin(e.status === 401 ? "Сесія завершилася. Введіть пароль ще раз." : "Помилка: " + e.message); return; }
-      showLogin(e.status === 401 ? "Ключ доступу прострочений. Відкрийте «Перший вхід або новий користувач» і збережіть новий ключ з тією ж поштою та паролем." : e.status === 404 ? "Немає доступу до репозиторію linas-studio. Перевірте налаштування ключа." : "Помилка: " + e.message);
+      showLogin(e.status === 401 ? "Доступ прострочений. Зверніться до адміністратора." : e.status === 404 ? "Немає доступу до репозиторію linas-studio. Перевірте налаштування ключа." : "Помилка: " + e.message);
     }
   }
   function showLogin(err) {
+    document.body.classList.add("login-mode");
     $("loginView").hidden = false;
+    $("regHint").hidden = false;
     $("loginForm").hidden = false;
     $("regBox").hidden = true;
     $("regWait").hidden = true;
@@ -3061,6 +3064,7 @@
   function showRegistration(me) {
     showLogin();
     $("loginForm").hidden = true;
+    $("regHint").hidden = true;
     $("regEmail").textContent = me.email;
     const g = state.me && state.me.via === "google";
     $("regGoogle").hidden = !g;
@@ -3072,8 +3076,8 @@
     $("regWait").classList.toggle("rejected", me.status === "rejected");
     $("regWaitTitle").textContent = me.status === "rejected" ? "Заявку відхилено" : "Заявку надіслано, чекаємо схвалення";
     $("regWaitText").textContent = me.status === "rejected"
-      ? "Адміністратор сайту не схвалив доступ для " + me.email + ". Якщо це помилка, напишіть йому."
-      : "Адміністратор сайту побачить її у вкладці «Команда». Коли схвалить, натисніть «Перевірити ще раз».";
+      ? "Адміністратор не схвалив доступ для " + me.email + ". Якщо це помилка, напишіть йому."
+      : "Адміністратор побачить її у вкладці «Команда». Коли схвалить, натисніть «Перевірити ще раз».";
     $("regRefresh").hidden = me.status === "rejected";
   }
   $("regForm").addEventListener("submit", async (ev) => {
@@ -3092,7 +3096,7 @@
     } catch (e) {}
     busy($("regBtn"), false);
     if (!r) return err("Не вдалося надіслати. Перевірте інтернет і спробуйте ще раз.");
-    if (r.status === 429) return err("Зараз забагато заявок. Спробуйте пізніше або напишіть адміністратору сайту.");
+    if (r.status === 429) return err("Зараз забагато заявок. Спробуйте пізніше або напишіть адміністратору.");
     if (!r.ok && r.status !== 409) return err("Не вдалося надіслати заявку (" + r.status + ").");
     $("regPass").value = $("regPass2").value = "";
     showRegistration({ email: state.me.email, status: r.ok ? "pending" : (await r.json().catch(() => ({}))).status || "pending" });
@@ -3140,6 +3144,14 @@
     }
   });
 
+  // «Зареєструватися»: sign in at Cloudflare with another account (Google or e-mail code); unknown people then get the application form
+  $("regStart").addEventListener("click", () => {
+    if (API) { location.href = "/cdn-cgi/access/logout?returnTo=" + encodeURIComponent(location.origin + "/admin/"); return; }
+    const e = $("loginError");
+    e.hidden = false;
+    e.textContent = "Реєстрація відкриється найближчим часом. Поки що попросіть адміністратора додати вас.";
+  });
+
   (async function boot() {
     let r = null, me = null;
     try {
@@ -3150,7 +3162,7 @@
       API = true;
       tokenStore.clear();
       $("setupBox").hidden = true;
-      if (!me.email) return showLogin("Ця пошта не має доступу до адмінки. Зверніться до адміністратора сайту.");
+      if (!me.email) return showLogin("Ця пошта не має доступу до адмінки. Зверніться до адміністратора.");
       state.me = me;
       $("emailInput").value = me.email;
       $("emailInput").readOnly = true;
