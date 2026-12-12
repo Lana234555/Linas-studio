@@ -3110,6 +3110,8 @@
       }
       return showLogin(!r ? "Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз." : r.status === 429 ? "Забагато спроб. Зачекайте 15 хвилин." : r.status === 502 ? "Не вдалося надіслати код на пошту. Спробуйте ще раз за хвилину." : r.status === 401 ? "Невірна пошта або пароль. Якщо у вас ще немає доступу, попросіть адміністратора надіслати запрошення." : "Не вдалося увійти (" + r.status + ").");
     }
+    busy($("loginBtn"), false);
+    return; // old GitHub-key login is switched off
     let tok = null;
     try { tok = await unlock(email, pass); } catch (err) { showLogin("Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз."); busy($("loginBtn"), false); return; }
     busy($("loginBtn"), false);
@@ -3121,6 +3123,7 @@
   });
   $("setupForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    return; // old GitHub-key setup is switched off
     const tok = $("tokenInput").value.trim(), email = $("setupEmail").value, p1 = $("setupPass").value, p2 = $("setupPass2").value;
     const err = (m) => { $("setupError").textContent = m; $("setupError").hidden = !m; };
     err("");
@@ -3325,9 +3328,11 @@
       if (me.session) { state.me = me; return start(); }
       return showLogin();
     }
-    if (inviteToken()) return showLogin("Запрошення відкриється, щойно оновиться сервер адмінки. Спробуйте трохи пізніше.");
-    state.token = tokenStore.get();
-    if (state.token) start();
-    else showLogin();
+    // No admin server answered (an old DNS cache, or the bare GitHub Pages copy without Cloudflare).
+    // The old GitHub-key login is switched off: the admin works only through the protected server.
+    tokenStore.clear();
+    showLogin("Адмінка зараз недоступна з цієї мережі. Спробуйте мобільний інтернет або перезавантажте Wi-Fi роутер. Якщо не допоможе, напишіть адміністратору.");
+    $("loginForm").hidden = true;
+    $("regHint").hidden = true;
   })();
 })();
