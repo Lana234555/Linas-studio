@@ -38,7 +38,9 @@ const srv = http.createServer(async (req, res) => {
   if (u.startsWith("/api/")) {
     const body = await new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
     const out = await worker.fetch(new Request(ORIGIN + req.url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body }), env);
-    res.writeHead(out.status, Object.fromEntries(out.headers));
+    const hs = Object.fromEntries(out.headers);
+    if (out.headers.getSetCookie().length) hs["set-cookie"] = out.headers.getSetCookie();
+    res.writeHead(out.status, hs);
     return res.end(Buffer.from(await out.arrayBuffer()));
   }
   let p = decodeURIComponent(u); if (p.endsWith("/")) p += "index.html";

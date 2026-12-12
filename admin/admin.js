@@ -3150,6 +3150,9 @@
     let me = null;
     try { me = await (await fetch(API_BASE + "me", { credentials: "same-origin", cache: "no-store" })).json(); } catch (e) {}
     if (!me || !me.session) return showLogin("Не вдалося увійти. Оновіть сторінку і спробуйте ще раз.");
+    // Came from the CRM (/admin/?next=/crm/...): go back there, signed in
+    const next = new URLSearchParams(location.search).get("next") || "";
+    if (/^\/crm(\/[\w\-\/.?=&%#]*)?$/.test(next)) { location.href = next; return; }
     state.me = me;
     start();
   }
