@@ -23,6 +23,9 @@
 //   RESEND_API_KEY      optional: when set, a correct password is followed by a 6-digit code sent to the
 //                       e-mail (2-step login). Sent through resend.com. Without it, password only.
 //   MAIL_FROM           sender for the codes, e.g. "Lina's Studio <admin@linasmusicgroup.org>"
+//   CF_ZONE_ID          optional var: Cloudflare zone id of linasmusicgroup.org
+//   CF_PURGE_TOKEN      optional secret: Cloudflare API token "Cache Purge" for this zone; after each publish
+//                       the admin asks /api/purge once the new files are live, so nobody waits for old cache
 
 const OWNER = "Lana234555";
 const REPO = "linas-studio";
@@ -195,6 +198,26 @@ async function githubProxy(request, env, sub, email) {
   return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
 }
 
+
+// ── Cloudflare cache: cleared after a publish once GitHub Pages serves the new files ──
+// Needs CF_ZONE_ID (var) and CF_PURGE_TOKEN (secret, permission Zone → Cache Purge → Purge, this zone only).
+// Without them it answers "off" and nothing breaks. At most once per 20 s for the whole team.
+async function purgeCache(env, email) {
+  if (!env.CF_PURGE_TOKEN || !env.CF_ZONE_ID) return json({ ok: false, message: "off" }, 503);
+  if (env.LOGIN_LIMIT) {
+    if (Date.now() - (Number(await env.LOGIN_LIMIT.get("purge:last")) || 0) < 20000) return json({ ok: true, skipped: true });
+    await env.LOGIN_LIMIT.put("purge:last", String(Date.now()), { expirationTtl: 60 });
+  }
+  const r = await fetch(`https://api.cloudflare.com/client/v4/zones/${env.CF_ZONE_ID}/purge_cache`, {
+    method: "POST",
+    headers: { authorization: "Bearer " + env.CF_PURGE_TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ purge_everything: true }),
+  });
+  let ok = false;
+  try { ok = !!(await r.json()).success; } catch (e) {}
+  log("cache_purge", { email, status: r.status, ok });
+  return json({ ok }, ok ? 200 : 502);
+}
 
 // ── Invites: random token in the link, only its SHA-256 is stored ──
 async function sha256hex(text) {
@@ -483,6 +506,7 @@ export default {
     }
 
     if (route.startsWith("github/")) return githubProxy(request, env, route.slice(7), email);
+    if (route === "purge" && request.method === "POST") return purgeCache(env, email);
     // Future: route.startsWith("crm/"), "calendar/", "booking/", "social/" — same checks, keys in env secrets.
     return json({ message: "not found" }, 404);
   },

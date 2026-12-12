@@ -22,6 +22,11 @@
   2. Записи, які покаже Resend (TXT для DKIM, MX і TXT для `send`), додати в Cloudflare → DNS, з **сірою хмаркою** (DNS only) → у Resend **Verify**.
   3. Resend → **API Keys → Create**, доступ **Sending access**, тільки цей домен.
   4. Worker → Settings → Variables: секрет `RESEND_API_KEY` (ключ), змінна `MAIL_FROM` = `Lina's Studio <admin@linasmusicgroup.org>`.
+- **Швидке оновлення сайту після «Опублікувати» (кеш Cloudflare):** коли GitHub уже виклав нові файли, адмінка просить сервер очистити кеш Cloudflare, і всі відвідувачі одразу бачать нове. Без цих налаштувань усе працює, просто зміни можуть зʼявлятися пізніше. Налаштування (~5 хв):
+  1. Cloudflare → **My Profile → API Tokens → Create Token → Custom token**. Назва: `Lina purge cache`. Permissions: **Zone → Cache Purge → Purge**. Zone Resources: **Include → Specific zone → linasmusicgroup.org**. → Continue → Create Token → скопіювати.
+  2. Cloudflare → сайт **linasmusicgroup.org → Overview**, справа внизу **Zone ID** → скопіювати.
+  3. Workers & Pages → **linas-admin-api → Settings → Variables and Secrets**: секрет `CF_PURGE_TOKEN` (токен з кроку 1) і текст `CF_ZONE_ID` (з кроку 2) → Deploy.
+  4. Бажано: сайт → **Caching → Configuration → Browser Cache TTL → Respect Existing Headers** (інакше браузер тримає файли сайту 4 години).
 - Старі заявки (з попередньої версії реєстрації) показуються у «Команді» як «Старі заявки» і доступу не дають.
 
 ## Тести
