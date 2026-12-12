@@ -17,11 +17,16 @@
 - Порядок оновлення: спочатку Worker (новий код), потім сайт (адмінка). Новий Worker працює і за Access, тож його можна викласти першим.
 - **Перший головний адміністратор:** у `users:v1` запис `{"email":"…","name":"…","role":"admin","status":"active","main":true,"salt":"…","hash":"…","iter":20000}` (salt/hash/iter — з `node tools/make-user.mjs пошта`, або вже є, якщо людина реєструвалась раніше).
 - **Аварійний доступ:** `ADMIN_USERS` = `[{"email":"…","salt":"…","hash":"…","iter":20000}]` (з `tools/make-user.mjs`). Поки там хтось є, головним вважається він.
+- **Код з пошти (2 кроки):** якщо задано секрет `RESEND_API_KEY` і змінну `MAIL_FROM`, після правильного пароля на пошту приходить 6-значний код (діє 10 хв, 5 спроб, не більше 5 листів за 15 хв), і лише з ним відкривається адмінка. Без цих налаштувань — лише пароль. Налаштування (безкоштовно, ~10 хв):
+  1. [resend.com](https://resend.com) → акаунт → **Domains → Add domain** `linasmusicgroup.org` (регіон EU).
+  2. Записи, які покаже Resend (TXT для DKIM, MX і TXT для `send`), додати в Cloudflare → DNS, з **сірою хмаркою** (DNS only) → у Resend **Verify**.
+  3. Resend → **API Keys → Create**, доступ **Sending access**, тільки цей домен.
+  4. Worker → Settings → Variables: секрет `RESEND_API_KEY` (ключ), змінна `MAIL_FROM` = `Lina's Studio <admin@linasmusicgroup.org>`.
 - Старі заявки (з попередньої версії реєстрації) показуються у «Команді» як «Старі заявки» і доступу не дають.
 
 ## Тести
 
 ```
-cd worker && npm test                          # сервер: підробні токени, CSRF, блокування, обмеження GitHub
+cd worker && npm test                          # сервер: запрошення, пароль, код з пошти, CSRF, блокування, обмеження GitHub
 node tests/admin-protected.test.mjs .          # адмінка + сервер разом у браузері
 ```

@@ -20,10 +20,11 @@ const env = {
   ALLOWED_ORIGIN: ORIGIN, SESSION_SECRET: "x".repeat(48), GITHUB_TOKEN: "github_pat_SERVER_ONLY", ADMIN_USERS: "[]",
   LOGIN_LIMIT: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => kv.set(k, v), delete: async (k) => kv.delete(k) },
 };
-const ghSeen = [];
+const ghSeen = [], mails = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
+  if (url === "https://api.resend.com/emails") { mails.push(JSON.parse(init.body)); return new Response("{}"); }
   if (url.startsWith("https://api.github.com/")) {
     ghSeen.push(init.headers.authorization);
     if (url.includes("/contents/content.js")) return Response.json({ sha: "c1", content: fs.readFileSync(path.join(root, "content.js")).toString("base64") });
@@ -159,9 +160,29 @@ await shot(I.pg, "invite-2-reset");
 
 await A.pg.click("#logoutBtn"); await A.pg.waitForSelector("#loginForm", { state: "visible" });
 out.logoutShowsLogin = true;
+
+// ── 2-step login: password, then the code from the e-mail ──
+env.RESEND_API_KEY = "re_test"; env.MAIL_FROM = "Lina's Studio <admin@linasmusicgroup.org>";
+const M = await newPage(390, 844);
+await M.pg.goto(ORIGIN + "/admin/");
+await signIn(M.pg, EMAIL, PASS);
+await M.pg.waitForSelector("#codeBox", { state: "visible" });
+out.codeAskedFor = await M.pg.textContent("#codeEmail");
+const code = mails.at(-1).subject.match(/\d{6}/)[0];
+await M.pg.fill("#codeRow .code-box >> nth=0", "1"); await M.pg.fill("#codeRow .code-box >> nth=1", "2");
+await shot(M.pg, "login-3-code-phone");
+await M.pg.fill("#codeRow .code-box >> nth=0", ""); await M.pg.fill("#codeRow .code-box >> nth=1", "");
+await M.pg.locator("#codeRow .code-box").first().focus();
+await M.pg.keyboard.type(code.split("").reverse().join("") === code ? "000000" : code.split("").reverse().join(""));
+await M.pg.waitForSelector("#codeError", { state: "visible" });
+out.wrongCode = await M.pg.textContent("#codeError");
+await M.pg.locator("#codeRow .code-box").first().focus();
+await M.pg.keyboard.type(code);
+await M.pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
+out.inWithCode = true;
 out.errors = errs; out.csp = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
-const bad = !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
+const bad = !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
 if (bad) { console.error("FAIL"); process.exit(1); }
 console.log("PASS");

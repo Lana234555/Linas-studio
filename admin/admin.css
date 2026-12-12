@@ -1313,3 +1313,8 @@ body.login-mode .login-btn:disabled { opacity: 0.6; }
 body.login-mode .login .help { color: var(--l-text); margin-top: 18px; }
 body.login-mode .login .help summary { color: var(--l-teal); }
 @media (max-width: 560px) { body.login-mode .login { padding: 28px 22px 24px; border-radius: 24px; margin: 20px auto; } }
+body.login-mode .login #codeBox { display: flex; flex-direction: column; gap: 14px; }
+.login-sub b { color: var(--l-ink); font-weight: 500; }
+.code-row { display: flex; gap: 8px; justify-content: space-between; margin: 6px 0 2px; }
+body.login-mode .login-form input.code-box { width: 100%; max-width: 52px; height: 58px; padding: 0; text-align: center; font-size: 1.5rem; font-weight: 600; border-radius: 14px; }
+.login-links.split { justify-content: space-between; }

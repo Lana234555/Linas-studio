@@ -20,6 +20,9 @@
 //   GITHUB_TOKEN        fine-grained token: only repo linas-studio, Contents read/write
 //   ALLOWED_ORIGIN      "https://linasmusicgroup.org"
 //   LOGIN_LIMIT         KV namespace: failed-login counters + team (key "users:v1")
+//   RESEND_API_KEY      optional: when set, a correct password is followed by a 6-digit code sent to the
+//                       e-mail (2-step login). Sent through resend.com. Without it, password only.
+//   MAIL_FROM           sender for the codes, e.g. "Lina's Studio <admin@linasmusicgroup.org>"
 
 const OWNER = "Lana234555";
 const REPO = "linas-studio";
@@ -30,6 +33,9 @@ const MIN_PASSWORD = 12;
 const MAX_INVITES = 30; // open invites at the same time
 const INVITE_DAYS = 7;
 const MAX_IP_FAILS = 30;
+const CODE_MINUTES = 10;
+const CODE_TRIES = 5;
+const CODE_SENDS = 5; // e-mails with a code per address per 15 min
 // admin = edits + publishes + manages the team; editor = edits + publishes
 const ROLES = ["admin", "editor"];
 
@@ -236,6 +242,35 @@ async function currentUser(request, env) {
   if (!isActive(user) || !user.hash || (user.sv || 0) !== (s.v || 0)) return null;
   return user;
 }
+// ── E-mail code (second step after the password) ──
+const codeOn = (env) => !!(env.RESEND_API_KEY && env.MAIL_FROM && env.LOGIN_LIMIT);
+async function sendCode(env, email) {
+  const sent = Number(await env.LOGIN_LIMIT.get("otpsend:" + email)) || 0;
+  if (sent >= CODE_SENDS) return { ok: false, status: 429 };
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+  const code = String(n).padStart(6, "0");
+  await env.LOGIN_LIMIT.put("otp:" + email, JSON.stringify({ h: await sha256hex(email + ":" + code), exp: Date.now() + CODE_MINUTES * 60e3, tries: 0 }), { expirationTtl: CODE_MINUTES * 60 + 60 });
+  await env.LOGIN_LIMIT.put("otpsend:" + email, String(sent + 1), { expirationTtl: LOCK_MINUTES * 60 });
+  const text = `Ваш код для входу в адмінку Lina's Studio: ${code}\n\nКод діє ${CODE_MINUTES} хвилин. Якщо це були не ви, просто проігноруйте лист і повідомте адміністратора.`;
+  const html = `<div style="font-family:Inter,Arial,sans-serif;max-width:420px;margin:0 auto;padding:28px;color:#3a423f"><p style="margin:0 0 6px;color:#7c8682">Lina's Studio · вхід для команди</p><h1 style="margin:0 0 18px;color:#111614;font-size:22px">Код для входу</h1><div style="font-size:34px;letter-spacing:10px;font-weight:600;color:#111614;background:#eef2f0;border-radius:14px;padding:16px 0;text-align:center">${code}</div><p style="margin:18px 0 0;font-size:14px">Код діє ${CODE_MINUTES} хвилин. Якщо це були не ви, проігноруйте лист і повідомте адміністратора.</p></div>`;
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [email], subject: "Код для входу: " + code, text, html }),
+    });
+    if (!r.ok) {
+      log("code_send_fail", { email, status: r.status });
+      return { ok: false, status: 502 };
+    }
+  } catch (e) {
+    log("code_send_fail", { email, error: String(e) });
+    return { ok: false, status: 502 };
+  }
+  log("code_sent", { email });
+  return { ok: true };
+}
+
 const isMainOf = (env, user, stored) => !!user.fixed || (!secretUsers(env).length && mainEmail(stored) === user.email);
 
 export default {
@@ -276,8 +311,50 @@ export default {
         log("login_fail", { email, ip, known: !!user });
         return json({ message: "wrong email or password" }, 401);
       }
+      if (codeOn(env)) {
+        // Step 2: a code to the e-mail. No session until the code is entered.
+        const sent = await sendCode(env, email);
+        if (!sent.ok) return json({ message: sent.status === 429 ? "too many codes" : "could not send the code" }, sent.status);
+        log("login_password_ok", { email, ip });
+        return json({ ok: true, needCode: true, minutes: CODE_MINUTES });
+      }
       await clearFails(env, email);
       log("login_ok", { email, ip });
+      return json({ ok: true, email }, 200, { "set-cookie": cookie(await makeSession(env, user), SESSION_HOURS * 3600) });
+    }
+    if (route === "login/code" && request.method === "POST") {
+      if (!codeOn(env)) return json({ message: "not found" }, 404);
+      const body = await readBody(request);
+      const email = String(body.email || "").trim().toLowerCase().slice(0, 254);
+      const code = String(body.code || "").replace(/\D/g, "");
+      if (body.resend) {
+        // «Надіслати ще раз»: only while a code started by a correct password is still waiting
+        if (!(await env.LOGIN_LIMIT.get("otp:" + email))) return json({ message: "start again" }, 410);
+        const sent = await sendCode(env, email);
+        return sent.ok ? json({ ok: true, minutes: CODE_MINUTES }) : json({ message: "could not send" }, sent.status);
+      }
+      if ((await ipLocked(env, ip)) || (await isLocked(env, email))) return json({ message: "locked", minutes: LOCK_MINUTES }, 429);
+      let rec = null;
+      try { rec = JSON.parse((await env.LOGIN_LIMIT.get("otp:" + email)) || "null"); } catch (e) {}
+      if (!rec || rec.exp < Date.now()) return json({ message: "start again" }, 410);
+      const user = await findUser(env, email);
+      if (!isActive(user) || !user.hash) return json({ message: "start again" }, 410);
+      if (code.length !== 6 || (await sha256hex(email + ":" + code)) !== rec.h) {
+        rec.tries = (rec.tries || 0) + 1;
+        await ipFail(env, ip);
+        if (rec.tries >= CODE_TRIES) {
+          await env.LOGIN_LIMIT.delete("otp:" + email);
+          await noteFail(env, email);
+          log("code_fail_max", { email, ip });
+          return json({ message: "start again" }, 410);
+        }
+        await env.LOGIN_LIMIT.put("otp:" + email, JSON.stringify(rec), { expirationTtl: CODE_MINUTES * 60 + 60 });
+        log("code_fail", { email, ip });
+        return json({ message: "wrong code", left: CODE_TRIES - rec.tries }, 401);
+      }
+      await env.LOGIN_LIMIT.delete("otp:" + email);
+      await clearFails(env, email);
+      log("login_ok", { email, ip, code: true });
       return json({ ok: true, email }, 200, { "set-cookie": cookie(await makeSession(env, user), SESSION_HOURS * 3600) });
     }
     if (route === "logout" && request.method === "POST") {

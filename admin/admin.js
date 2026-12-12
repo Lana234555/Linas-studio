@@ -3012,6 +3012,7 @@
     $("loginView").hidden = false;
     $("signInBox").hidden = false;
     $("inviteBox").hidden = true;
+    $("codeBox").hidden = true;
     $("tabs").hidden = true;
     $("topbarRight").hidden = true;
     $("savebar").hidden = true;
@@ -3103,8 +3104,11 @@
       } catch (err) {}
       busy($("loginBtn"), false);
       $("passInput").value = "";
-      if (r && r.ok) return enterApi();
-      return showLogin(!r ? "Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз." : r.status === 429 ? "Забагато невдалих спроб. Зачекайте 15 хвилин." : r.status === 401 ? "Невірна пошта або пароль. Якщо у вас ще немає доступу, попросіть адміністратора надіслати запрошення." : "Не вдалося увійти (" + r.status + ").");
+      if (r && r.ok) {
+        const j = await r.json().catch(() => ({}));
+        return j.needCode ? showCode(email.trim().toLowerCase()) : enterApi();
+      }
+      return showLogin(!r ? "Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз." : r.status === 429 ? "Забагато спроб. Зачекайте 15 хвилин." : r.status === 502 ? "Не вдалося надіслати код на пошту. Спробуйте ще раз за хвилину." : r.status === 401 ? "Невірна пошта або пароль. Якщо у вас ще немає доступу, попросіть адміністратора надіслати запрошення." : "Не вдалося увійти (" + r.status + ").");
     }
     let tok = null;
     try { tok = await unlock(email, pass); } catch (err) { showLogin("Не вдалося перевірити вхід. Перевірте інтернет і спробуйте ще раз."); busy($("loginBtn"), false); return; }
@@ -3149,6 +3153,60 @@
     state.me = me;
     start();
   }
+  // ── Step 2: the 6-digit code from the e-mail ──
+  const codeBoxes = () => [...document.querySelectorAll("#codeRow .code-box")];
+  function showCode(email) {
+    $("signInBox").hidden = true;
+    $("codeBox").hidden = false;
+    $("codeBox").dataset.email = email;
+    $("codeEmail").textContent = email;
+    $("codeError").hidden = true;
+    codeBoxes().forEach((b) => (b.value = ""));
+    setTimeout(() => codeBoxes()[0].focus(), 50);
+  }
+  codeBoxes().forEach((b, i, all) => {
+    b.addEventListener("input", () => {
+      const d = b.value.replace(/\D/g, "");
+      if (d.length > 1) { // pasted or auto-filled the whole code
+        d.slice(0, 6).split("").forEach((c, k) => { if (all[k]) all[k].value = c; });
+        all[Math.min(d.length, 6) - 1].focus();
+      } else {
+        b.value = d;
+        if (d && all[i + 1]) all[i + 1].focus();
+      }
+      if (all.every((x) => x.value)) $("codeForm").requestSubmit();
+    });
+    b.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !b.value && all[i - 1]) all[i - 1].focus(); });
+    b.setAttribute("maxlength", i === 0 ? "6" : "1");
+  });
+  const codeCall = (body) => fetch(API_BASE + "login/code", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  $("codeForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const code = codeBoxes().map((b) => b.value).join("");
+    const err = (t) => { $("codeError").textContent = t; $("codeError").hidden = !t; };
+    if (code.length !== 6) return err("Введіть усі 6 цифр.");
+    if ($("codeBtn").disabled) return;
+    err("");
+    busy($("codeBtn"), true, "Перевіряю…");
+    const r = await codeCall({ email: $("codeBox").dataset.email, code });
+    busy($("codeBtn"), false);
+    if (r && r.ok) return enterApi();
+    codeBoxes().forEach((b) => (b.value = ""));
+    codeBoxes()[0].focus();
+    if (!r) return err("Немає зв'язку. Перевірте інтернет і спробуйте ще раз.");
+    if (r.status === 410) { showLogin("Код прострочений або було забагато спроб. Увійдіть ще раз з паролем."); $("emailInput").value = $("codeBox").dataset.email; return; }
+    if (r.status === 429) return err("Забагато спроб. Зачекайте 15 хвилин.");
+    const j = await r.json().catch(() => ({}));
+    err("Невірний код." + (j.left ? " Залишилось спроб: " + j.left + "." : ""));
+  });
+  $("codeResend").addEventListener("click", async () => {
+    const r = await codeCall({ email: $("codeBox").dataset.email, resend: true });
+    if (r && r.ok) return toast("Новий код надіслано на " + $("codeBox").dataset.email + ".");
+    if (r && r.status === 410) { showLogin("Час вийшов. Увійдіть ще раз з паролем."); return; }
+    toast(r && r.status === 429 ? "Забагато листів. Зачекайте 15 хвилин." : "Не вдалося надіслати код.", true);
+  });
+  $("codeBack").addEventListener("click", () => showLogin());
+
   // ── Invite link: /admin/#invite=<token> → the person sets a password and is in ──
   function inviteToken() {
     const m = location.hash.match(/^#invite=([\w-]{20,100})$/);

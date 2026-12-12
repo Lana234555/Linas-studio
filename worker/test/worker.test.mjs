@@ -26,9 +26,10 @@ function reset() {
 }
 const users = () => JSON.parse(kv.get("users:v1"));
 
-const ghCalls = [];
+const ghCalls = [], mails = [];
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
+  if (url === "https://api.resend.com/emails") { mails.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); }
   if (url.startsWith("https://api.github.com/")) { ghCalls.push({ url, init }); return new Response(JSON.stringify({ ok: 1 }), { headers: { "content-type": "application/json" } }); }
   throw new Error("unexpected fetch " + url);
 };
@@ -233,5 +234,38 @@ test("emergency main admin from ADMIN_USERS still works", async () => {
     await invite(ck, "e@example.com");
   } finally {
     env.ADMIN_USERS = "[]";
+  }
+});
+
+test("2-step: with RESEND_API_KEY a correct password sends a code; only the code gives the session", async () => {
+  reset();
+  env.RESEND_API_KEY = "re_test"; env.MAIL_FROM = "Lina's Studio <admin@linasmusicgroup.org>";
+  try {
+    mails.length = 0;
+    // wrong password: no e-mail at all; unknown e-mail: no e-mail at all
+    await call("login", { method: "POST", body: { email: MAIN, password: "wrong wrong wrong" } });
+    await call("login", { method: "POST", body: { email: "stranger@example.com", password: "whatever password" } });
+    assert.equal(mails.length, 0);
+    const r = await call("login", { method: "POST", body: { email: MAIN, password: MAIN_PASS } });
+    assert.equal(r.status, 200); assert.equal(r.json.needCode, true); assert.equal(r.setCookie, null);
+    assert.equal(mails.length, 1); assert.deepEqual(mails[0].to, [MAIN]);
+    const code = mails[0].subject.match(/\d{6}/)[0];
+    assert.ok(!kv.get("otp:" + MAIN).includes(code), "code is stored only as a hash");
+    const bad = await call("login/code", { method: "POST", body: { email: MAIN, code: code === "000000" ? "111111" : "000000" } });
+    assert.equal(bad.status, 401);
+    const ok = await call("login/code", { method: "POST", body: { email: MAIN, code } });
+    assert.equal(ok.status, 200);
+    assert.equal((await call("me", { cookie: ok.setCookie.split(";")[0] })).json.session, true);
+    // a used code doesn't work again
+    assert.equal((await call("login/code", { method: "POST", body: { email: MAIN, code } })).status, 410);
+    // resend works only after a correct password
+    assert.equal((await call("login/code", { method: "POST", body: { email: "stranger@example.com", resend: true } })).status, 410);
+    // 5 wrong codes → must start again with the password
+    await call("login", { method: "POST", body: { email: MAIN, password: MAIN_PASS } });
+    let last;
+    for (let i = 0; i < 5; i++) last = await call("login/code", { method: "POST", body: { email: MAIN, code: "12345" + i } });
+    assert.equal(last.status, 410);
+  } finally {
+    delete env.RESEND_API_KEY; delete env.MAIL_FROM;
   }
 });
