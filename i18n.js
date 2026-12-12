@@ -1,5 +1,24 @@
 // ── INTERNATIONALISATION ──
 (function () {
+  // ── Studio age and current year, always up to date ──
+  // In any text (here, in content.js or typed in /admin/) write:
+  //   {years} → how many years the studio exists (current year − 2020), e.g. 6 in 2026, 7 in 2027
+  //   {year}  → the current year, e.g. 2026
+  // Plain years like "с 2020 года" or "Кемп 2026" are history and never change.
+  const STUDIO_FOUNDED = 2020;
+  function currentYear() {
+    try {
+      return +new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Warsaw", year: "numeric" }).format(new Date());
+    } catch (e) {
+      return new Date().getFullYear();
+    }
+  }
+  function fillYears(s) {
+    if (typeof s !== "string" || s.indexOf("{year") < 0) return s;
+    const y = currentYear();
+    return s.replace(/\{years\}/g, String(y - STUDIO_FOUNDED)).replace(/\{year\}/g, String(y));
+  }
+
   const translations = {
     ru: {
       nav: {
@@ -15,7 +34,7 @@
       hero: {
         chip: "Музыкальная студия · Варшава",
         h1: "Развивай<br />свой <em>голос</em><br />с нами",
-        sub: "Вокал, инструменты, живые концерты и творческое сообщество. Растим и вдохновляем музыкантов любого уровня уже 5 лет.",
+        sub: "Вокал, инструменты, живые концерты и творческое сообщество. Растим и вдохновляем музыкантов любого уровня уже {years} лет.",
         cta1: "Пробный урок",
         cta2: "Наши преподаватели",
         badge1Label: "Сценический опыт",
@@ -210,7 +229,7 @@
       hero: {
         chip: "Music Studio · Warsaw · since 2020",
         h1: "Develop<br />your <em>voice</em><br />with us",
-        sub: "Vocals, instruments, live concerts and a creative community. We grow and inspire musicians of any level for 5 years.",
+        sub: "Vocals, instruments, live concerts and a creative community. We grow and inspire musicians of any level for {years} years.",
         cta1: "Trial lesson",
         cta2: "Our teachers",
         badge1Label: "Stage experience",
@@ -405,7 +424,7 @@
       hero: {
         chip: "Музычная студыя · Варшава · з 2020",
         h1: "Развівай<br />свой <em>голас</em><br />з намі",
-        sub: "Вакал, інструменты, жывыя канцэрты і творчае супольніцтва. Развіваем і натхняем музыкаў любога ўзроўню ўжо 5 гадоў.",
+        sub: "Вакал, інструменты, жывыя канцэрты і творчае супольніцтва. Развіваем і натхняем музыкаў любога ўзроўню ўжо {years} гадоў.",
         cta1: "Пробны ўрок",
         cta2: "Нашы выкладчыкі",
         badge1Label: "Сцэнічны вопыт",
@@ -600,7 +619,7 @@
       hero: {
         chip: "Studio muzyczne · Warszawa · od 2020",
         h1: "Rozwijaj<br />swój <em>głos</em><br />z nami",
-        sub: "Wokal, instrumenty, koncerty na żywo i kreatywna społeczność. Rozwijamy i inspirujemy muzyków na każdym poziomie od 5 lat.",
+        sub: "Wokal, instrumenty, koncerty na żywo i kreatywna społeczność. Rozwijamy i inspirujemy muzyków na każdym poziomie od {years} lat.",
         cta1: "Lekcja próbna",
         cta2: "Nasi nauczyciele",
         badge1Label: "Doświadczenie sceniczne",
@@ -783,7 +802,7 @@
   };
 
   function get(obj, path) {
-    return path.split(".").reduce((o, k) => (o ? o[k] : undefined), obj);
+    return fillYears(path.split(".").reduce((o, k) => (o ? o[k] : undefined), obj));
   }
 
   function applyLang(lang) {
@@ -829,8 +848,10 @@
     if (marqueeTrack) {
       const items = get(dict, "events.marqueeItems") || [];
       const double = [...items, ...items];
-      marqueeTrack.innerHTML = double.map((t) => `<span>${t}</span>`).join("");
+      marqueeTrack.innerHTML = double.map((t) => `<span>${fillYears(t)}</span>`).join("");
     }
+
+    document.querySelectorAll("[data-current-year]").forEach((el) => (el.textContent = currentYear()));
 
     const labelMap = { ru: "RU", en: "EN", pl: "PL", be: "BE" };
     const lbl = document.getElementById("langSelectLabel");
@@ -876,7 +897,7 @@
     return get(translations[lang] || translations.ru, key);
   }
 
-  window.i18n = { t, tr, setLang: applyLang, addTranslations };
+  window.i18n = { t, tr, setLang: applyLang, addTranslations, fillYears, currentYear, STUDIO_FOUNDED };
   window._currentLang = "ru";
 
   document.addEventListener("DOMContentLoaded", function () {
