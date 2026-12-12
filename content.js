@@ -413,7 +413,7 @@ window.SITE_CONTENT = {
       "section": "instruments",
       "level": "basic",
       "emoji": "🥁",
-      "photo": "photo/teachers/elena_drums.jpg",
+      "photo": "photo/teachers/elena-liushnevskaia-20261212-4ndn1.jpg",
       "text": {
         "ru": {
           "name": "Елена Люшневская",
@@ -1554,6 +1554,23 @@ window.SITE_CONTENT = {
         "shadows": 0,
         "fx": -0.0005943280131264917,
         "fy": 0
+      }
+    },
+    "photo/teachers/elena-liushnevskaia-20261212-4ndn1.jpg": {
+      "orig": "photo/originals/elena-liushnevskaia-20261212-4ndn1.jpg",
+      "s": {
+        "aspect": 1.3333333333333333,
+        "zoom": 1.3604889600000003,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0.016047912350835324,
+        "fy": -0.07143123508353222
       }
     }
   }
