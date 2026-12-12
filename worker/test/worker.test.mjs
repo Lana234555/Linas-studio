@@ -26,10 +26,11 @@ function reset() {
 }
 const users = () => JSON.parse(kv.get("users:v1"));
 
-const ghCalls = [], mails = [];
+const ghCalls = [], mails = [], purges = [];
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   if (url === "https://api.resend.com/emails") { mails.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); }
+  if (url.startsWith("https://api.cloudflare.com/")) { purges.push({ url, init }); return new Response(JSON.stringify({ success: true }), { headers: { "content-type": "application/json" } }); }
   if (url.startsWith("https://api.github.com/")) { ghCalls.push({ url, init }); return new Response(JSON.stringify({ ok: 1 }), { headers: { "content-type": "application/json" } }); }
   throw new Error("unexpected fetch " + url);
 };
@@ -268,4 +269,23 @@ test("2-step: with RESEND_API_KEY a correct password sends a code; only the code
   } finally {
     delete env.RESEND_API_KEY; delete env.MAIL_FROM;
   }
+});
+
+test("cache purge: off without settings, signed-in only, once per 20 s, purges the whole zone", async () => {
+  reset();
+  assert.equal((await call("purge", { method: "POST" })).status, 401);
+  const ck = await login();
+  assert.equal((await call("purge", { method: "POST", cookie: ck })).status, 503);
+  env.CF_ZONE_ID = "zone123"; env.CF_PURGE_TOKEN = "cf_TOKEN";
+  try {
+    const r = await call("purge", { method: "POST", cookie: ck });
+    assert.equal(r.status, 200); assert.equal(r.json.ok, true);
+    assert.equal(purges.length, 1);
+    assert.equal(purges[0].url, "https://api.cloudflare.com/client/v4/zones/zone123/purge_cache");
+    assert.equal(purges[0].init.headers.authorization, "Bearer cf_TOKEN");
+    assert.deepEqual(JSON.parse(purges[0].init.body), { purge_everything: true });
+    const again = await call("purge", { method: "POST", cookie: ck });
+    assert.equal(again.json.skipped, true); assert.equal(purges.length, 1);
+    assert.equal((await call("purge", { method: "POST", cookie: ck, origin: "https://evil.example" })).status, 403);
+  } finally { delete env.CF_ZONE_ID; delete env.CF_PURGE_TOKEN; }
 });

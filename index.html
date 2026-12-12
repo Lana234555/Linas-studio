@@ -813,7 +813,7 @@
 <script src="config.js"></script>
 <script src="i18n.js?v=20261212b"></script>
 <script>/* content.js changes on every publish from /admin/: load a fresh copy (new URL every 15 s) instead of the 10-minute cached one */document.write('<script src="content.js?v=' + Math.floor(Date.now() / 15000) + '"><\/script>');</script>
-<script src="content-render.js?v=20261212b"></script>
+<script src="content-render.js?v=20261212c"></script>
 <script src="events-render.js?v=20261212b"></script>
 <script src="script.js?v=20261212b"></script>
 <script>/* Safety net: if a browser still runs an older cached script, never show raw {years}/{year}; studio founded 2020 */(function(){function y(){try{return +new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Warsaw",year:"numeric"}).format(new Date())}catch(e){return new Date().getFullYear()}}function fix(){var Y=y(),w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),n;while((n=w.nextNode()))if(n.nodeValue.indexOf("{year")>-1)n.nodeValue=n.nodeValue.replace(/\{years\}/g,Y-2020).replace(/\{year\}/g,Y)}fix();document.addEventListener("DOMContentLoaded",fix);var I=window.i18n;if(I&&I.setLang){var o=I.setLang;I.setLang=function(){var r=o.apply(this,arguments);fix();return r}}})();</script>
