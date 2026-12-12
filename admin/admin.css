@@ -1244,16 +1244,72 @@ body.login-mode .topbar { display: none; }
 body.login-mode { padding: 0 !important; }
 body.login-mode::before { display: none; }
 body.login-mode main { position: static; inset: auto; max-width: none; margin: 0; padding: 0 20px; min-height: 100vh; overflow: visible; border-radius: 0; display: flex; align-items: center; justify-content: center; }
-body.login-mode .login {
-  width: 100%; max-width: 480px; margin: 40px auto; padding: 40px 36px 32px; text-align: left;
-  background: linear-gradient(160deg, rgba(30,36,35,0.94), rgba(20,23,22,0.96));
-  border: 1px solid rgba(255,255,255,0.12); border-radius: 28px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), 0 30px 80px rgba(0,0,0,0.45);
-}
-body.login-mode .login-logo { display: block; }
-.reg-hint { margin-top: 26px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.10); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.reg-hint .muted { margin: 0 0 6px; }
-.reg-hint[hidden] { display: none; }
-@media (max-width: 560px) { body.login-mode .login { padding: 28px 20px 24px; border-radius: 22px; } }
 /* Login: logo on a transparent background (no white circle) */
-.login-logo { width: 96px; height: 96px; padding: 0; background: transparent; box-shadow: none; border-radius: 0; }
+
+/* ── Invite-only team (own login page) ── */
+.team-invite { padding: 20px 22px; border-radius: 20px; border: 1px solid var(--teal-border); background: var(--teal-faint); }
+.team-invite-row { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(160px, 1fr) minmax(200px, 1.2fr); gap: 14px; }
+.team-invite-row .field { margin: 0; }
+.team-invite-go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 16px; }
+.team-invite-go .muted { margin: 0; }
+.team-invite .error { margin: 12px 0 0; }
+@media (max-width: 900px) { .team-invite-row { grid-template-columns: 1fr; } }
+.badge.team-wait { background: rgba(212, 160, 23, 0.14); color: #f0c24b; border: 1px solid rgba(212, 160, 23, 0.45); }
+.badge.team-expired { background: rgba(229, 83, 75, 0.12); color: #ff8a80; border: 1px solid rgba(229, 83, 75, 0.45); }
+.del-box.invite-box { width: min(560px, 100%); }
+.team-card.pending.invited { grid-template-columns: minmax(240px, 1fr) auto auto; }
+@media (max-width: 900px) { .team-card.pending.invited { grid-template-columns: 1fr; } }
+.invite-link { width: 100%; box-sizing: border-box; margin: 6px 0 4px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--teal-border); background: rgba(0,0,0,0.25); color: var(--teal); font: 0.92rem/1.4 ui-monospace, Menlo, monospace; }
+.invite-warn { font-size: 0.88rem; }
+
+/* ══ Own sign-in page — same look as the CRM (light, Inter, white card) ══ */
+body.login-mode {
+  --l-frame: #f5f7f6; --l-card: #ffffff; --l-sunk: #eef2f0; --l-ink: #111614; --l-text: #3a423f; --l-muted: #7c8682; --l-faint: #a9b1ae;
+  --l-line: rgba(17, 22, 20, 0.07); --l-line2: rgba(17, 22, 20, 0.13); --l-teal: #009e91; --l-teal-faint: rgba(0, 158, 145, 0.09); --l-teal-border: rgba(0, 158, 145, 0.32); --l-red: #d64541;
+  background: radial-gradient(900px 500px at 15% 0%, rgba(0, 196, 179, 0.10), transparent 60%), radial-gradient(700px 400px at 100% 100%, rgba(212, 160, 23, 0.08), transparent 60%), var(--l-frame) !important;
+  color: var(--l-text); color-scheme: light;
+}
+body.login-mode main { background: transparent !important; }
+body.login-mode .login {
+  width: 100%; max-width: 420px; margin: 40px auto; padding: 34px 32px 28px; text-align: left;
+  background: var(--l-card); border: 1px solid var(--l-line); border-radius: 28px;
+  box-shadow: 0 30px 80px rgba(17, 22, 20, 0.18);
+  font-family: "Inter", system-ui, sans-serif; font-weight: 300; font-size: 15px; line-height: 1.45; color: var(--l-text);
+}
+body.login-mode .login #signInBox, body.login-mode .login #inviteBox { display: flex; flex-direction: column; gap: 14px; }
+body.login-mode .login [hidden] { display: none !important; }
+.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+.login-brand img { width: 44px; height: 44px; }
+.login-brand b { display: block; color: var(--l-ink); font-weight: 600; font-size: 1.05rem; font-family: "Inter", system-ui, sans-serif; }
+.login-brand span { color: var(--l-muted); font-size: 0.8rem; }
+body.login-mode .login h1 { font-family: "Inter", system-ui, sans-serif; font-size: 1.9rem; line-height: 1.1; font-weight: 600; color: var(--l-ink); margin: 0; letter-spacing: -0.01em; }
+.login-sub { color: var(--l-muted); margin: -4px 0 0; }
+body.login-mode .login-form { display: flex; flex-direction: column; gap: 8px; }
+body.login-mode .login-form label { font-size: 0.82rem; color: var(--l-muted); margin-top: 4px; }
+.login-form-sub { display: flex; flex-direction: column; gap: 8px; }
+body.login-mode .login-form input {
+  width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; font: 400 1rem "Inter", system-ui, sans-serif;
+  background: #fff; color: var(--l-ink); border: 1px solid var(--l-line2); box-shadow: none;
+}
+body.login-mode .login-form input::placeholder { color: var(--l-faint); }
+body.login-mode .login-form input:focus { outline: none; border-color: var(--l-teal); box-shadow: 0 0 0 3px var(--l-teal-faint); }
+body.login-mode .login-form input.ro { background: var(--l-sunk); color: var(--l-muted); }
+.pw-wrap { position: relative; }
+body.login-mode .pw-wrap input { padding-right: 92px; }
+.pw-eye { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: var(--l-muted); font: 400 0.78rem "Inter", system-ui, sans-serif; padding: 6px 8px; cursor: pointer; }
+.pw-eye:hover { color: var(--l-teal); }
+body.login-mode .login-btn {
+  width: 100%; align-self: stretch; justify-content: center; margin-top: 8px; height: 50px; padding: 0 18px; border-radius: 999px; border: 0;
+  background: var(--l-ink); color: #fff; font: 500 0.95rem "Inter", system-ui, sans-serif; box-shadow: none;
+}
+body.login-mode .login-btn:hover { background: var(--l-teal); color: #fff; }
+body.login-mode .login-btn:disabled { opacity: 0.6; }
+.login-err { color: var(--l-red); font-size: 0.85rem; margin: 2px 0 0; line-height: 1.45; }
+.login-foot { color: var(--l-faint); font-size: 0.78rem; text-align: center; margin: 6px 0 0; line-height: 1.5; }
+.login-links { display: flex; justify-content: center; }
+.link-btn { background: none; border: 0; color: var(--l-teal); font: 400 0.85rem "Inter", system-ui, sans-serif; padding: 4px 0; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.invite-pill { align-self: flex-start; font-size: 0.78rem; padding: 4px 12px; border-radius: 999px; background: var(--l-teal-faint); color: var(--l-teal); border: 1px solid var(--l-teal-border); }
+body.login-mode .login .help { color: var(--l-text); margin-top: 18px; }
+body.login-mode .login .help summary { color: var(--l-teal); }
+@media (max-width: 560px) { body.login-mode .login { padding: 28px 22px 24px; border-radius: 24px; margin: 20px auto; } }

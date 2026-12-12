@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Alice&family=Geologica:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Alice&family=Geologica:wght@300;400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="admin.css" />
 </head>
 <body>
@@ -52,50 +52,36 @@
 
   <main id="app">
     <section class="login" id="loginView" hidden>
-      <img class="login-logo" src="../icons/favicon-192.png?v=2" alt="Lina's Studio" />
-      <div class="chip">Lina's Studio</div>
-      <h1>Вхід в <em>адмінку</em></h1>
-      <p class="muted" id="loginLead">Сайт, команда і робота зі студентами в одному місці.</p>
-      <form id="loginForm" class="login-form" autocomplete="on">
-        <label class="field">
-          <span>Пошта</span>
-          <input type="email" id="emailInput" placeholder="name@gmail.com" autocomplete="username" required />
-        </label>
-        <label class="field">
-          <span>Пароль</span>
-          <input type="password" id="passInput" placeholder="••••••••" autocomplete="current-password" required />
-        </label>
-        <button class="btn btn-teal" id="loginBtn" type="submit">Увійти →</button>
-      </form>
-      <div class="reg-hint" id="regHint">
-        <b>Ще немає доступу?</b>
-        <span class="muted">Натисніть «Зареєструватися», увійдіть через Google або кодом з пошти і заповніть коротку заявку. Адміністратор її схвалить.</span>
-        <button class="btn btn-ghost" type="button" id="regStart">Зареєструватися →</button>
-      </div>
-      <p class="error" id="loginError" hidden></p>
-      <div id="regBox" class="reg-box" hidden>
-        <div class="reg-head">
-          <b>Реєстрація в адмінці</b>
-          <span class="muted">Пошту <b id="regEmail"></b> <span id="regHow">підтверджено кодом</span>. Заповніть коротку заявку, і адміністратор її схвалить.</span>
-        </div>
-        <form id="regForm" autocomplete="on">
-          <label class="field"><span>Ваше ім'я</span><input type="text" id="regName" maxlength="60" placeholder="Напр. Олена" autocomplete="name" required /></label>
-          <p class="reg-google" id="regGoogle" hidden>✓ Ви увійшли через <b>Google</b>, тому пароль не потрібен. Наступного разу просто натисніть «Google».</p>
-          <div id="regPassBox">
-            <label class="field"><span>Придумайте пароль (мінімум 12 символів, напр. 3–4 випадкові слова). Він потрібен, бо ви увійшли кодом з пошти, а не через Google.</span><input type="password" id="regPass" minlength="12" autocomplete="new-password" required /></label>
-            <label class="field"><span>Пароль ще раз</span><input type="password" id="regPass2" minlength="12" autocomplete="new-password" required /></label>
-          </div>
-          <button class="btn btn-teal" id="regBtn" type="submit">Надіслати заявку →</button>
+      <div class="login-brand"><img src="../icons/favicon-192.png?v=2" alt="" /><div><b>Lina's Studio</b><span>Вхід для команди</span></div></div>
+      <div id="signInBox">
+        <h1>Увійти</h1>
+        <p class="login-sub">Пошта й пароль, які ви вказали, коли прийняли запрошення.</p>
+        <form id="loginForm" class="login-form" autocomplete="on">
+          <label for="emailInput">Пошта</label>
+          <input type="email" id="emailInput" placeholder="ваша@пошта.com" autocomplete="username" required />
+          <label for="passInput">Пароль</label>
+          <div class="pw-wrap"><input type="password" id="passInput" placeholder="Пароль" autocomplete="current-password" required /><button type="button" class="pw-eye" aria-label="Показати пароль">Показати</button></div>
+          <p class="login-err" id="loginError" hidden></p>
+          <button class="btn btn-teal login-btn" id="loginBtn" type="submit">Увійти →</button>
         </form>
-        <p class="error" id="regError" hidden></p>
+        <p class="login-foot" id="regHint">Доступ лише за запрошенням від адміністратора студії. Забули пароль? Попросіть адміністратора надіслати нове посилання.</p>
       </div>
-      <div id="regWait" class="reg-wait" hidden>
-        <span class="reg-wait-ico" aria-hidden="true">⏳</span>
-        <div>
-          <b id="regWaitTitle">Заявку надіслано</b>
-          <p class="muted" id="regWaitText">Адміністратор має її схвалити. Після цього оновіть сторінку.</p>
-          <button class="btn btn-ghost btn-small" type="button" id="regRefresh">Перевірити ще раз</button>
-        </div>
+      <div id="inviteBox" hidden>
+        <div class="invite-pill">✉️ Запрошення</div>
+        <h1 id="inviteTitle">Вас запрошено в команду</h1>
+        <p class="login-sub" id="inviteSub">Придумайте пароль, і заходьте. Далі входьте з цією поштою і паролем.</p>
+        <form id="inviteForm" class="login-form" autocomplete="on">
+          <label for="inviteUser">Пошта</label>
+          <input type="email" id="inviteUser" class="ro" autocomplete="username" readonly />
+          <div id="inviteNameField" class="login-form-sub"><label for="inviteName">Ваше ім'я</label><input type="text" id="inviteName" maxlength="60" placeholder="Напр. Олена" autocomplete="name" /></div>
+          <label for="invitePass">Придумайте пароль</label>
+          <div class="pw-wrap"><input type="password" id="invitePass" minlength="12" placeholder="Мінімум 12 символів" autocomplete="new-password" required /><button type="button" class="pw-eye" aria-label="Показати пароль">Показати</button></div>
+          <label for="invitePass2">Пароль ще раз</label>
+          <div class="pw-wrap"><input type="password" id="invitePass2" minlength="12" placeholder="Ще раз" autocomplete="new-password" required /><button type="button" class="pw-eye" aria-label="Показати пароль">Показати</button></div>
+          <p class="login-err" id="inviteError" hidden></p>
+          <button class="btn btn-teal login-btn" id="inviteBtn" type="submit">Прийняти запрошення →</button>
+        </form>
+        <div class="login-links"><button type="button" class="link-btn" id="havePass">← Вже маю пароль</button></div>
       </div>
       <details class="help" id="setupBox" hidden>
         <summary>Перший вхід або новий користувач</summary>
