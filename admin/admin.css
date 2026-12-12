@@ -1255,3 +1255,5 @@ body.login-mode .login-logo { display: block; }
 .reg-hint .muted { margin: 0 0 6px; }
 .reg-hint[hidden] { display: none; }
 @media (max-width: 560px) { body.login-mode .login { padding: 28px 20px 24px; border-radius: 22px; } }
+/* Login: logo on a transparent background (no white circle) */
+.login-logo { width: 96px; height: 96px; padding: 0; background: transparent; box-shadow: none; border-radius: 0; }
