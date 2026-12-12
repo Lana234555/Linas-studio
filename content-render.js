@@ -23,6 +23,20 @@
       }
     }
   } catch (e) {}
+  // A photo that fails to load (e.g. the page was opened while GitHub was still publishing
+  // a fresh upload, ~1 min) is retried a few times with a fresh URL before the placeholder shows.
+  window.__linaImgErr = function (img) {
+    const n = Number(img.dataset.retry || 0);
+    const base = (img.getAttribute("src") || "").split("?r=")[0];
+    if (n < 4 && /^photo\//.test(base)) {
+      img.dataset.retry = n + 1;
+      img.style.visibility = "hidden";
+      setTimeout(() => { img.src = base + "?r=" + Date.now(); }, 3000 * (n + 1));
+      return;
+    }
+    img.style.display = "none";
+    if (img.nextElementSibling) img.nextElementSibling.style.display = "";
+  };
   const C = window.SITE_CONTENT;
   if (!C) return;
   const LANGS = ["ru", "en", "pl"];
@@ -113,7 +127,7 @@
     return `
       <div class="teacher-card reveal" data-cat="${esc(t.level || "basic")}">
         <div class="tc-img">
-          ${t.photo ? `<img src="${p.photo}" alt="${p.alt}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display=''" />` : ""}
+          ${t.photo ? `<img src="${p.photo}" alt="${p.alt}" loading="lazy" onload="this.style.visibility=''" onerror="__linaImgErr(this)" />` : ""}
           <div class="tc-img-ph"${t.photo ? ' style="display: none"' : ""}>${p.emoji}</div>
           <div class="${badgeClass}"${badgeAttr}>${p.badge}</div>
         </div>
@@ -138,8 +152,8 @@
     return `
       <div class="instr-single-card reveal">
         <div class="instr-single-img">
-          ${t.photo ? `<img src="${p.photo}" alt="${p.alt}" loading="lazy" />` : ""}
-          <div class="instr-single-img-ph">${p.emoji}</div>
+          ${t.photo ? `<img src="${p.photo}" alt="${p.alt}" loading="lazy" onload="this.style.visibility=''" onerror="__linaImgErr(this)" />` : ""}
+          <div class="instr-single-img-ph"${t.photo ? ' style="display: none"' : ""}>${p.emoji}</div>
           <div class="instr-single-badge"${badgeAttr}>${p.badge}</div>
         </div>
         <div class="instr-single-body">
