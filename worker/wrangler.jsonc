@@ -8,8 +8,10 @@
   "routes": [{ "pattern": "linasmusicgroup.org/api/*", "zone_name": "linasmusicgroup.org" }],
   "vars": {
     "ALLOWED_ORIGIN": "https://linasmusicgroup.org",
-    "ACCESS_TEAM_DOMAIN": "CHANGE-ME.cloudflareaccess.com"
+    "ACCESS_TEAM_DOMAIN": "linasmusicgroup.cloudflareaccess.com",
+    // Audience tag of the Access app «Адмінка Lina's Studio» (public, it is inside every Access token)
+    "ACCESS_AUD": "d783e1bf37f6ca9a07e6040e1ef78a52cb5724363997692400cc7a8992ac803d"
   },
-  "kv_namespaces": [{ "binding": "LOGIN_LIMIT", "id": "CHANGE-ME" }]
-  // Secrets (npx wrangler secret put NAME): ACCESS_AUD, ADMIN_USERS, SESSION_SECRET, GITHUB_TOKEN
+  "kv_namespaces": [{ "binding": "LOGIN_LIMIT", "id": "92bafc9c2a5a40a0a48c49ddd2ea5dec" }]
+  // Secrets (npx wrangler secret put NAME): ADMIN_USERS ("[]" — main admins live in KV users:v1), SESSION_SECRET, GITHUB_TOKEN
 }
