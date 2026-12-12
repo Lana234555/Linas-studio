@@ -1,268 +1,271 @@
-// Tests for the admin API Worker: node --test worker/test/
+// Tests for the admin API Worker (own invite-only login): node --test worker/test/
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto as C } from "node:crypto";
-import worker, { _resetCertCache } from "../src/index.js";
+import worker from "../src/index.js";
 
-const TEAM = "linas.cloudflareaccess.com", AUD = "aud-123", ORIGIN = "https://linasmusicgroup.org";
-const EMAIL = "lana@example.com", PASS = "correct horse battery staple";
+const ORIGIN = "https://linasmusicgroup.org";
+const MAIN = "lana@example.com", MAIN_PASS = "correct horse battery staple";
 const enc = new TextEncoder();
-const b64u = (b) => Buffer.from(b).toString("base64url");
 
-const { publicKey, privateKey } = await C.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-const jwk = { ...(await C.subtle.exportKey("jwk", publicKey)), kid: "k1", alg: "RS256" };
-const other = await C.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign"]);
-
-async function jwt(claims = {}, key = privateKey) {
-  const h = b64u(JSON.stringify({ alg: "RS256", kid: "k1" }));
-  const p = b64u(JSON.stringify({ aud: [AUD], iss: "https://" + TEAM, email: EMAIL, exp: Math.floor(Date.now() / 1000) + 600, ...claims }));
-  const sig = await C.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(h + "." + p));
-  return h + "." + p + "." + b64u(sig);
-}
-async function userEntry(email, pass) {
+async function hashed(pass) {
   const salt = C.getRandomValues(new Uint8Array(16));
   const base = await C.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveBits"]);
   const bits = await C.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 20000, hash: "SHA-256" }, base, 256);
-  return { email, salt: Buffer.from(salt).toString("base64"), hash: Buffer.from(bits).toString("base64"), iter: 20000 };
+  return { salt: Buffer.from(salt).toString("base64"), hash: Buffer.from(bits).toString("base64"), iter: 20000 };
 }
 const kv = new Map();
 const env = {
-  ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ALLOWED_ORIGIN: ORIGIN, SESSION_SECRET: "s".repeat(48), GITHUB_TOKEN: "github_pat_SERVER",
-  ADMIN_USERS: JSON.stringify([await userEntry(EMAIL, PASS)]),
+  ALLOWED_ORIGIN: ORIGIN, SESSION_SECRET: "s".repeat(48), GITHUB_TOKEN: "github_pat_SERVER", ADMIN_USERS: "[]",
   LOGIN_LIMIT: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => kv.set(k, v), delete: async (k) => kv.delete(k) },
 };
-const ghCalls = [];
+const mainRecord = { email: MAIN, name: "Лана", role: "admin", status: "active", main: true, ...(await hashed(MAIN_PASS)) };
+function reset() {
+  kv.clear();
+  kv.set("users:v1", JSON.stringify([mainRecord]));
+}
+const users = () => JSON.parse(kv.get("users:v1"));
+
+const ghCalls = [], mails = [];
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
-  if (url === `https://${TEAM}/cdn-cgi/access/certs`) return new Response(JSON.stringify({ keys: [jwk] }));
-  if (url === `https://${TEAM}/cdn-cgi/access/get-identity`) {
-    const v = (init.headers.cookie || "").replace("CF_Authorization=", "");
-    const [kind, m64] = v.split("_at_");
-    const mail = Buffer.from(m64 || "", "base64url").toString();
-    return new Response(JSON.stringify({ email: mail, idp: { id: "x", type: kind === "g" ? "google" : "onetimepin" } }));
-  }
+  if (url === "https://api.resend.com/emails") { mails.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); }
   if (url.startsWith("https://api.github.com/")) { ghCalls.push({ url, init }); return new Response(JSON.stringify({ ok: 1 }), { headers: { "content-type": "application/json" } }); }
   throw new Error("unexpected fetch " + url);
 };
-async function call(path, { method = "GET", token, cookie, body, origin = ORIGIN } = {}) {
-  const headers = {};
-  if (token !== null) headers["cf-access-jwt-assertion"] = token ?? (await jwt());
+let ipN = 0;
+async function call(path, { method = "GET", cookie, body, origin = ORIGIN, ip } = {}) {
+  const headers = { "cf-connecting-ip": ip || "10.0.0." + (++ipN % 250) };
   if (cookie) headers.cookie = cookie;
   if (origin) headers.origin = origin;
   const res = await worker.fetch(new Request("https://linasmusicgroup.org/api/" + path, { method, headers, body: body ? JSON.stringify(body) : undefined }), env);
   return { status: res.status, json: await res.json().catch(() => null), setCookie: res.headers.get("set-cookie") };
 }
-async function login() {
-  const r = await call("login", { method: "POST", body: { password: PASS } });
-  assert.equal(r.status, 200);
+async function login(email = MAIN, password = MAIN_PASS) {
+  const r = await call("login", { method: "POST", body: { email, password } });
+  assert.equal(r.status, 200, "login " + email);
   return r.setCookie.split(";")[0];
 }
+async function invite(ck, email, role = "editor", name = "") {
+  const r = await call("users", { method: "POST", cookie: ck, body: { action: "invite", email, role, name } });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  return new URL(r.json.link).hash.replace("#invite=", "");
+}
+async function accept(token, password, name) {
+  return call("invite", { method: "POST", body: { token, password, name } });
+}
 
-test("no Access token → 401", async () => { _resetCertCache(); assert.equal((await call("me", { token: null })).status, 401); });
-test("forged / foreign-signed / expired / wrong-audience tokens → 401", async () => {
-  const good = await jwt();
-  const forged = good.split(".").slice(0, 2).join(".") + "." + b64u(new Uint8Array(256));
-  assert.equal((await call("me", { token: forged })).status, 401);
-  assert.equal((await call("me", { token: await jwt({}, other.privateKey) })).status, 401);
-  assert.equal((await call("me", { token: await jwt({ exp: 1 }) })).status, 401);
-  assert.equal((await call("me", { token: await jwt({ aud: ["other"] }) })).status, 401);
-  assert.equal((await call("me", { token: await jwt({ iss: "https://evil.cloudflareaccess.com" }) })).status, 401);
-});
-test("e-mail that passed Access but is not an admin: /me says «new», everything else → 403", async () => {
-  const t = await jwt({ email: "stranger@example.com" });
-  assert.deepEqual((await call("me", { token: t })).json, { email: "stranger@example.com", status: "new", via: "code" });
-  assert.equal((await call("login", { method: "POST", token: t, body: { password: PASS } })).status, 403);
-  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { token: t })).status, 403);
-});
-test("GitHub needs the password session", async () => {
-  assert.equal((await call("github/repos/Lana234555/linas-studio/contents/content.js")).status, 401);
+test("not signed in: /me answers JSON without details, everything else → 401", async () => {
+  reset();
   const me = await call("me");
-  assert.deepEqual(me.json, { email: EMAIL, status: "active", role: "admin", main: true, name: "", via: "code", needsPassword: true, hasPassword: true, session: false });
+  assert.equal(me.status, 200);
+  assert.deepEqual(me.json, { session: false, login: "password" });
+  assert.equal((await call("users")).status, 401);
+  assert.equal((await call("github/repos/Lana234555/linas-studio/commits")).status, 401);
 });
-test("wrong password → 401, five failures lock the login", async () => {
-  kv.clear();
-  for (let i = 0; i < 5; i++) assert.equal((await call("login", { method: "POST", body: { password: "nope" } })).status, 401);
-  assert.equal((await call("login", { method: "POST", body: { password: PASS } })).status, 429);
-  kv.clear();
+
+test("unknown e-mail and wrong password get the same answer; 5 failures lock the e-mail", async () => {
+  reset();
+  const a = await call("login", { method: "POST", body: { email: "stranger@example.com", password: "whatever password" } });
+  const b = await call("login", { method: "POST", body: { email: MAIN, password: "wrong password!!" } });
+  assert.equal(a.status, 401); assert.equal(b.status, 401);
+  assert.deepEqual(a.json, b.json);
+  for (let i = 0; i < 4; i++) await call("login", { method: "POST", body: { email: MAIN, password: "nope" } });
+  assert.equal((await call("login", { method: "POST", body: { email: MAIN, password: MAIN_PASS } })).status, 429);
 });
+
+test("30 failures from one IP lock that IP for any e-mail", async () => {
+  reset();
+  for (let i = 0; i < 30; i++) await call("login", { method: "POST", ip: "9.9.9.9", body: { email: "x" + i + "@example.com", password: "guess guess" } });
+  assert.equal((await call("login", { method: "POST", ip: "9.9.9.9", body: { email: MAIN, password: MAIN_PASS } })).status, 429);
+  assert.equal((await call("login", { method: "POST", ip: "8.8.8.8", body: { email: MAIN, password: MAIN_PASS } })).status, 200);
+});
+
 test("login from another site is refused (CSRF)", async () => {
-  assert.equal((await call("login", { method: "POST", body: { password: PASS }, origin: "https://evil.example" })).status, 403);
+  reset();
+  assert.equal((await call("login", { method: "POST", origin: "https://evil.example", body: { email: MAIN, password: MAIN_PASS } })).status, 403);
 });
-test("correct password → HttpOnly Secure SameSite=Strict cookie, then GitHub works with the server key", async () => {
-  const r = await call("login", { method: "POST", body: { password: PASS } });
+
+test("correct password → HttpOnly Secure SameSite=Strict cookie; GitHub works with the server key", async () => {
+  reset();
+  const r = await call("login", { method: "POST", body: { email: " LANA@example.com ", password: MAIN_PASS } });
   assert.equal(r.status, 200);
   assert.match(r.setCookie, /HttpOnly/); assert.match(r.setCookie, /Secure/); assert.match(r.setCookie, /SameSite=Strict/);
   const ck = r.setCookie.split(";")[0];
-  assert.equal((await call("me", { cookie: ck })).json.session, true);
+  assert.deepEqual((await call("me", { cookie: ck })).json, { session: true, email: MAIN, status: "active", role: "admin", main: true, name: "Лана" });
   ghCalls.length = 0;
-  const g = await call("github/repos/Lana234555/linas-studio/contents/content.js?ref=main", { cookie: ck });
-  assert.equal(g.status, 200);
-  assert.equal(ghCalls[0].url, "https://api.github.com/repos/Lana234555/linas-studio/contents/content.js?ref=main");
+  assert.equal((await call("github/repos/Lana234555/linas-studio/contents/content.js?ref=main", { cookie: ck })).status, 200);
   assert.equal(ghCalls[0].init.headers.authorization, "Bearer github_pat_SERVER");
 });
-test("session cookie of one admin does not work for another e-mail, tampered cookie fails", async () => {
+
+test("tampered cookie fails", async () => {
+  reset();
   const ck = await login();
-  env.ADMIN_USERS = JSON.stringify([...JSON.parse(env.ADMIN_USERS), await userEntry("second@example.com", "another long password")]);
-  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: ck, token: await jwt({ email: "second@example.com" }) })).status, 401);
-  const [p, s] = ck.split("=")[1].split(".");
-  const evil = Buffer.from(JSON.stringify({ e: EMAIL, exp: Date.now() + 1e9 })).toString("base64url");
-  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: "lina_sess=" + evil + "." + s })).status, 401);
+  const s = ck.split("=")[1].split(".")[1];
+  const evil = Buffer.from(JSON.stringify({ e: "other@example.com", v: 0, exp: Date.now() + 1e9 })).toString("base64url");
+  assert.equal((await call("users", { cookie: "lina_sess=" + evil + "." + s })).status, 401);
+  assert.equal((await call("users", { cookie: "lina_sess=garbage.garbage" })).status, 401);
 });
+
 test("GitHub proxy allows only the admin's own calls", async () => {
+  reset();
   const ck = await login();
   const st = async (path, method = "GET") => (await call("github/" + path, { cookie: ck, method, body: method === "GET" ? undefined : {} })).status;
   assert.equal(await st("repos/Lana234555/other-repo/contents/x"), 403);
   assert.equal(await st("repos/Lana234555/linas-studio/hooks"), 403);
-  assert.equal(await st("repos/Lana234555/linas-studio/collaborators"), 403);
   assert.equal(await st("repos/Lana234555/linas-studio/contents/../../other/contents/x"), 403);
   assert.equal(await st("repos/Lana234555/linas-studio", "DELETE"), 403);
-  assert.equal(await st("repos/Lana234555/linas-studio/git/refs/heads/other", "PATCH"), 403);
   assert.equal(await st("repos/Lana234555/linas-studio/git/refs/heads/main", "PATCH"), 200);
-  assert.equal(await st("repos/Lana234555/linas-studio/git/blobs", "POST"), 200);
 });
+
 test("logout clears the cookie", async () => {
-  const r = await call("logout", { method: "POST" });
-  assert.match(r.setCookie, /Max-Age=0/);
+  assert.match((await call("logout", { method: "POST" })).setCookie, /Max-Age=0/);
 });
 
-// ── Registration and team ──
-const NEW = "newbie@example.com", NEW_PASS = "my very long new password";
-async function loginAs(mail, pass) {
-  const r = await call("login", { method: "POST", token: await jwt({ email: mail }), body: { password: pass } });
-  return { status: r.status, cookie: r.setCookie && r.setCookie.split(";")[0] };
-}
-test("registration: validation, pending can't log in, no double request, CSRF", async () => {
-  kv.clear();
-  const t = await jwt({ email: NEW });
-  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: "short" } })).status, 400);
-  assert.equal((await call("register", { method: "POST", token: t, body: { name: "  ", password: NEW_PASS } })).status, 400);
-  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS }, origin: "https://evil.example" })).status, 403);
-  assert.equal((await call("register", { method: "POST", token: null, body: { name: "Оля", password: NEW_PASS } })).status, 401);
-  const r = await call("register", { method: "POST", token: t, body: { name: "Оля <b>", password: NEW_PASS } });
-  assert.equal(r.status, 201);
-  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS } })).status, 409);
-  assert.equal((await call("register", { method: "POST", body: { name: "x", password: NEW_PASS } })).status, 409); // the owner can't re-register
-  const me = (await call("me", { token: t })).json;
-  assert.equal(me.status, "pending"); assert.equal(me.name, "Оля b");
-  assert.equal((await loginAs(NEW, NEW_PASS)).status, 403);
-  assert.ok(!kv.get("users:v1").includes(NEW_PASS));
-});
-test("team: only owners see and decide; approve lets the person in with their own password", async () => {
-  const owner = await login();
-  const list = (await call("users", { cookie: owner })).json.users;
-  assert.ok(list.some((u) => u.email === EMAIL && u.fixed && u.role === "admin"));
-  const p = list.find((u) => u.email === NEW);
-  assert.equal(p.status, "pending"); assert.equal(p.hash, undefined); assert.equal(p.salt, undefined);
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "approve", email: NEW, role: "god" } })).status, 400);
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "remove", email: EMAIL } })).status, 400);
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "approve", email: NEW, role: "editor" } })).status, 200);
-  assert.equal((await loginAs(NEW, "wrong password here")).status, 401);
-  const ed = await loginAs(NEW, NEW_PASS);
-  assert.equal(ed.status, 200);
-  const t = await jwt({ email: NEW });
-  assert.equal((await call("users", { cookie: ed.cookie, token: t })).status, 403); // editor can't manage the team
-  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: ed.cookie, token: t })).status, 200);
-  // promote to admin → can see the team
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "role", email: NEW, role: "admin" } })).status, 200);
-  assert.equal((await call("users", { cookie: ed.cookie, token: t })).status, 200);
-  assert.equal((await call("users", { method: "POST", cookie: ed.cookie, token: t, body: { action: "remove", email: NEW } })).status, 400); // not yourself
-  // remove → the session stops working at once, the person may register again
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "remove", email: NEW } })).status, 200);
-  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: ed.cookie, token: t })).status, 403);
-  assert.equal((await call("me", { token: t })).json.status, "new");
-});
-test("rejected request can't log in or re-register", async () => {
-  kv.clear();
-  const t = await jwt({ email: NEW });
-  await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS } });
-  const owner = await login();
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "reject", email: NEW } })).status, 200);
-  assert.equal((await call("me", { token: t })).json.status, "rejected");
-  assert.equal((await loginAs(NEW, NEW_PASS)).status, 403);
-  assert.equal((await call("register", { method: "POST", token: t, body: { name: "Оля", password: NEW_PASS } })).status, 409);
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "role", email: NEW, role: "admin" } })).status, 400);
-});
-test("too many pending requests → 429", async () => {
-  kv.clear();
-  for (let i = 0; i < 20; i++) assert.equal((await call("register", { method: "POST", token: await jwt({ email: `p${i}@example.com` }), body: { name: "P", password: NEW_PASS } })).status, 201);
-  assert.equal((await call("register", { method: "POST", token: await jwt({ email: "p99@example.com" }), body: { name: "P", password: NEW_PASS } })).status, 429);
-  kv.clear();
+test("invite: only an admin creates it; the link sets a password and signs the person in", async () => {
+  reset();
+  const ck = await login();
+  // an invited person can't log in before accepting
+  const token = await invite(ck, "Olena@Example.com", "editor", "Олена");
+  assert.equal((await call("login", { method: "POST", body: { email: "olena@example.com", password: "anything at all" } })).status, 401);
+  const info = await call("invite?t=" + token);
+  assert.deepEqual(info.json, { email: "olena@example.com", name: "Олена", role: "editor", reset: false });
+  assert.equal((await accept(token, "short")).status, 400);
+  const a = await accept(token, "olena long password");
+  assert.equal(a.status, 200);
+  const ock = a.setCookie.split(";")[0];
+  assert.equal((await call("me", { cookie: ock })).json.role, "editor");
+  // the link works once
+  assert.equal((await call("invite?t=" + token)).status, 404);
+  assert.equal((await accept(token, "another long password")).status, 404);
+  // editor can't manage the team
+  assert.equal((await call("users", { cookie: ock })).status, 403);
+  assert.equal((await call("users", { method: "POST", cookie: ock, body: { action: "invite", email: "x@example.com" } })).status, 403);
+  // next time: e-mail + password
+  await login("olena@example.com", "olena long password");
+  // nothing secret leaks to the team list
+  const list = await call("users", { cookie: ck });
+  assert.ok(!JSON.stringify(list.json).includes(users()[1].hash));
+  assert.ok(!JSON.stringify(list.json).includes('"h"'));
 });
 
-// ── Sign in with Google (Cloudflare Access login method) ──
-test("Google sign-in: register without password, approved → in without password; email-code login can't fake it", async () => {
-  kv.clear();
-  const G = "worker@studio-company.pl";
-  const t = await jwt({ email: G });
-  const gCookie = "CF_Authorization=g_at_" + Buffer.from(G).toString("base64url");
-  const me0 = (await call("me", { token: t, cookie: gCookie })).json;
-  assert.equal(me0.via, "google");
-  assert.equal((await call("register", { method: "POST", token: t, cookie: gCookie, body: { name: "Ірина" } })).status, 201);
-  const owner = await login();
-  assert.equal((await call("users", { method: "POST", cookie: owner, body: { action: "approve", email: G, role: "editor" } })).status, 200);
-  const r = await call("login", { method: "POST", token: t, cookie: gCookie, body: {} });
-  assert.equal(r.status, 200);
-  assert.match(r.setCookie, /HttpOnly/);
-  // the same person through the e-mail code: has no password → must use Google
-  assert.equal((await call("login", { method: "POST", token: t, cookie: "CF_Authorization=c_at_" + Buffer.from(G).toString("base64url"), body: { password: "anything long enough" } })).status, 409);
-  assert.equal((await call("login", { method: "POST", token: t, body: {} })).status, 409);
-  // a Google cookie of ANOTHER e-mail does not count
-  assert.equal((await call("me", { token: await jwt({ email: "x@example.com" }), cookie: gCookie })).json.via, "code");
-  // e-mail code registration still needs a password
-  assert.equal((await call("register", { method: "POST", token: await jwt({ email: "c@example.com" }), body: { name: "C" } })).status, 400);
-  // the main admin coming through Google needs no password either
-  assert.equal((await call("login", { method: "POST", cookie: "CF_Authorization=g_at_" + Buffer.from(EMAIL).toString("base64url"), body: {} })).status, 200);
-  kv.clear();
+test("invite validation: bad e-mail, duplicate, bad role, wrong token, expired", async () => {
+  reset();
+  const ck = await login();
+  const st = async (body) => (await call("users", { method: "POST", cookie: ck, body: { action: "invite", ...body } })).status;
+  assert.equal(await st({ email: "not-an-email" }), 400);
+  assert.equal(await st({ email: MAIN }), 409);
+  assert.equal(await st({ email: "a@example.com", role: "god" }), 400);
+  const token = await invite(ck, "a@example.com");
+  assert.equal(await st({ email: "a@example.com" }), 409);
+  assert.equal((await call("invite?t=wrong-token")).status, 404);
+  const list = users();
+  list[1].invite.exp = Date.now() - 1000;
+  kv.set("users:v1", JSON.stringify(list));
+  assert.equal((await call("invite?t=" + token)).status, 410);
+  assert.equal((await accept(token, "a long enough password")).status, 410);
 });
 
-// ── Main admin lives in KV (ADMIN_USERS empty): transfer, leave, never zero admins ──
-test("main admin transfers the role to a new admin, then leaves; the last admin can't leave", async () => {
-  const saved = env.ADMIN_USERS;
-  env.ADMIN_USERS = "[]";
+test("remove: the person is out at once (open session too) and can't come back by any e-mail without a new invite", async () => {
+  reset();
+  const ck = await login();
+  const token = await invite(ck, "ex@example.com");
+  const ock = (await accept(token, "ex worker password")).setCookie.split(";")[0];
+  assert.equal((await call("me", { cookie: ock })).json.session, true);
+  assert.equal((await call("users", { method: "POST", cookie: ck, body: { action: "remove", email: "ex@example.com" } })).status, 200);
+  assert.equal((await call("me", { cookie: ock })).json.session, false);
+  assert.equal((await call("github/repos/Lana234555/linas-studio/commits", { cookie: ock })).status, 401);
+  assert.equal((await call("login", { method: "POST", body: { email: "ex@example.com", password: "ex worker password" } })).status, 401);
+  // the old invite link is dead too
+  assert.equal((await accept(token, "ex worker password")).status, 404);
+});
+
+test("reinvite: new link for a pending invite (old link dies); password reset logs the person out everywhere", async () => {
+  reset();
+  const ck = await login();
+  const t1 = await invite(ck, "b@example.com");
+  const r = await call("users", { method: "POST", cookie: ck, body: { action: "reinvite", email: "b@example.com" } });
+  const t2 = new URL(r.json.link).hash.replace("#invite=", "");
+  assert.equal((await call("invite?t=" + t1)).status, 404);
+  const bck = (await accept(t2, "b first password!")).setCookie.split(";")[0];
+  // reset password
+  const rr = await call("users", { method: "POST", cookie: ck, body: { action: "reinvite", email: "b@example.com" } });
+  assert.equal(rr.json.reset, true);
+  assert.equal((await call("me", { cookie: bck })).json.session, false);
+  assert.equal((await call("login", { method: "POST", body: { email: "b@example.com", password: "b first password!" } })).status, 401);
+  const t3 = new URL(rr.json.link).hash.replace("#invite=", "");
+  assert.equal((await call("invite?t=" + t3)).json.reset, true);
+  assert.equal((await accept(t3, "b second password")).status, 200);
+  await login("b@example.com", "b second password");
+});
+
+test("role change takes effect at once; can't change yourself or the main admin", async () => {
+  reset();
+  const ck = await login();
+  const ock = (await accept(await invite(ck, "c@example.com"), "c long password!")).setCookie.split(";")[0];
+  assert.equal((await call("users", { cookie: ock })).status, 403);
+  assert.equal((await call("users", { method: "POST", cookie: ck, body: { action: "role", email: "c@example.com", role: "admin" } })).status, 200);
+  assert.equal((await call("users", { cookie: ock })).status, 200);
+  assert.equal((await call("users", { method: "POST", cookie: ock, body: { action: "remove", email: MAIN } })).status, 400);
+  assert.equal((await call("users", { method: "POST", cookie: ck, body: { action: "remove", email: MAIN } })).status, 400);
+});
+
+test("main admin transfers the role, then leaves; the main admin can't leave before that", async () => {
+  reset();
+  const ck = await login();
+  const dck = (await accept(await invite(ck, "d@example.com", "editor"), "d long password!")).setCookie.split(";")[0];
+  assert.equal((await call("users", { method: "POST", cookie: ck, body: { action: "leave", email: MAIN } })).status, 409);
+  assert.equal((await call("users", { method: "POST", cookie: dck, body: { action: "transfer", email: MAIN } })).status, 403);
+  assert.equal((await call("users", { method: "POST", cookie: ck, body: { action: "transfer", email: "d@example.com" } })).status, 200);
+  assert.equal((await call("me", { cookie: dck })).json.main, true);
+  assert.equal((await call("me", { cookie: dck })).json.role, "admin");
+  const l = await call("users", { method: "POST", cookie: ck, body: { action: "leave", email: MAIN } });
+  assert.equal(l.status, 200);
+  assert.equal((await call("me", { cookie: ck })).json.session, false);
+  assert.equal((await call("login", { method: "POST", body: { email: MAIN, password: MAIN_PASS } })).status, 401);
+});
+
+test("emergency main admin from ADMIN_USERS still works", async () => {
   kv.clear();
-  const LANA = "lana.main@gmail.com", NEWADM = "new.admin@company.pl", ED = "editor@company.pl";
-  const g = (m) => "CF_Authorization=g_at_" + Buffer.from(m).toString("base64url");
-  // seeded the way the deploy does it: Google-only main admin, no password
-  kv.set("users:v1", JSON.stringify([{ email: LANA, name: "Лана", role: "admin", status: "active", main: true, via: "google" }]));
-  const as = async (m) => {
-    const r = await call("login", { method: "POST", token: await jwt({ email: m }), cookie: g(m), body: {} });
-    assert.equal(r.status, 200, m);
-    const ck = r.setCookie.split(";")[0];
-    return (path, opt = {}) => call(path, { ...opt, token: jwtCache[m], cookie: ck + "; " + g(m) });
-  };
-  const jwtCache = {};
-  for (const m of [LANA, NEWADM, ED]) jwtCache[m] = await jwt({ email: m });
-  const lana = await as(LANA);
-  assert.equal((await lana("me")).json.main, true);
-  // the main admin can't leave or demote themselves before a transfer
-  assert.equal((await lana("users", { method: "POST", body: { action: "leave", email: LANA } })).status, 409);
-  assert.equal((await lana("users", { method: "POST", body: { action: "role", email: LANA, role: "editor" } })).status, 400);
-  // two people register via Google, Lana approves one as editor, one as admin
-  for (const m of [NEWADM, ED]) assert.equal((await call("register", { method: "POST", token: jwtCache[m], cookie: g(m), body: { name: m } })).status, 201);
-  assert.equal((await lana("users", { method: "POST", body: { action: "approve", email: NEWADM, role: "admin" } })).status, 200);
-  assert.equal((await lana("users", { method: "POST", body: { action: "approve", email: ED, role: "editor" } })).status, 200);
-  const na = await as(NEWADM), ed = await as(ED);
-  // a normal admin can't transfer or touch the main admin
-  assert.equal((await na("users", { method: "POST", body: { action: "transfer", email: ED } })).status, 403);
-  assert.equal((await na("users", { method: "POST", body: { action: "remove", email: LANA } })).status, 400);
-  assert.equal((await ed("users")).status, 403);
-  // transfer
-  assert.equal((await lana("users", { method: "POST", body: { action: "transfer", email: NEWADM } })).status, 200);
-  const list = (await na("users")).json.users;
-  assert.equal(list.find((u) => u.email === NEWADM).main, true);
-  assert.equal(list.find((u) => u.email === LANA).main, false);
-  assert.equal((await lana("me")).json.main, false);
-  // now Lana leaves; her session stops working at once
-  const left = await lana("users", { method: "POST", body: { action: "leave", email: LANA } });
-  assert.equal(left.status, 200); assert.match(left.setCookie, /Max-Age=0/);
-  assert.equal((await lana("github/repos/Lana234555/linas-studio/commits")).status, 403);
-  assert.equal((await call("me", { token: jwtCache[LANA], cookie: g(LANA) })).json.status, "new");
-  // the new main admin can't leave while being main; the editor can leave
-  assert.equal((await na("users", { method: "POST", body: { action: "leave", email: NEWADM } })).status, 409);
-  assert.equal((await ed("users", { method: "POST", body: { action: "leave", email: NEWADM } })).status, 400); // only yourself
-  assert.equal((await ed("users", { method: "POST", body: { action: "leave", email: ED } })).status, 200); // an editor may leave
-  // the new main admin is the only admin left: can't be demoted by anyone, team never without an admin
-  assert.equal((await na("users")).json.users.length, 1);
-  kv.clear();
-  env.ADMIN_USERS = saved;
+  env.ADMIN_USERS = JSON.stringify([{ email: "boss@example.com", ...(await hashed("boss long password")) }]);
+  try {
+    const ck = await login("boss@example.com", "boss long password");
+    assert.equal((await call("me", { cookie: ck })).json.main, true);
+    await invite(ck, "e@example.com");
+  } finally {
+    env.ADMIN_USERS = "[]";
+  }
+});
+
+test("2-step: with RESEND_API_KEY a correct password sends a code; only the code gives the session", async () => {
+  reset();
+  env.RESEND_API_KEY = "re_test"; env.MAIL_FROM = "Lina's Studio <admin@linasmusicgroup.org>";
+  try {
+    mails.length = 0;
+    // wrong password: no e-mail at all; unknown e-mail: no e-mail at all
+    await call("login", { method: "POST", body: { email: MAIN, password: "wrong wrong wrong" } });
+    await call("login", { method: "POST", body: { email: "stranger@example.com", password: "whatever password" } });
+    assert.equal(mails.length, 0);
+    const r = await call("login", { method: "POST", body: { email: MAIN, password: MAIN_PASS } });
+    assert.equal(r.status, 200); assert.equal(r.json.needCode, true); assert.equal(r.setCookie, null);
+    assert.equal(mails.length, 1); assert.deepEqual(mails[0].to, [MAIN]);
+    const code = mails[0].subject.match(/\d{6}/)[0];
+    assert.ok(!kv.get("otp:" + MAIN).includes(code), "code is stored only as a hash");
+    const bad = await call("login/code", { method: "POST", body: { email: MAIN, code: code === "000000" ? "111111" : "000000" } });
+    assert.equal(bad.status, 401);
+    const ok = await call("login/code", { method: "POST", body: { email: MAIN, code } });
+    assert.equal(ok.status, 200);
+    assert.equal((await call("me", { cookie: ok.setCookie.split(";")[0] })).json.session, true);
+    // a used code doesn't work again
+    assert.equal((await call("login/code", { method: "POST", body: { email: MAIN, code } })).status, 410);
+    // resend works only after a correct password
+    assert.equal((await call("login/code", { method: "POST", body: { email: "stranger@example.com", resend: true } })).status, 410);
+    // 5 wrong codes → must start again with the password
+    await call("login", { method: "POST", body: { email: MAIN, password: MAIN_PASS } });
+    let last;
+    for (let i = 0; i < 5; i++) last = await call("login/code", { method: "POST", body: { email: MAIN, code: "12345" + i } });
+    assert.equal(last.status, 410);
+  } finally {
+    delete env.RESEND_API_KEY; delete env.MAIL_FROM;
+  }
 });

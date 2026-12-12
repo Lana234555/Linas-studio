@@ -1,29 +1,28 @@
-// Lina's Studio admin API (Cloudflare Worker).
+// Lina's Studio admin API (Cloudflare Worker) with its own invite-only login page.
 //
-// Who may get in (both are required for every request):
-//   1. Cloudflare Access in front of /admin/* and /api/*: a one-time code sent to the e-mail.
-//      Access adds a signed JWT (Cf-Access-Jwt-Assertion) that this Worker verifies itself.
-//      So every e-mail the Worker sees is proven to belong to the person.
-//   2. The admin password of that e-mail (PBKDF2 hash, never public).
+// Who may get in:
+//   Only people an admin has INVITED in the «Команда» tab. The admin gets a one-time invite link
+//   (valid 7 days) and sends it to the person (Telegram, WhatsApp…). The person opens it, sees their
+//   e-mail, sets a password (min 12 characters) and is in. After that: e-mail + password on our page.
+//   Any other e-mail can't register, can't get anything, and gets the same "wrong e-mail or password"
+//   answer as a wrong password (no hint which e-mails exist).
+//   «Прибрати» deletes the person: the session check below runs on EVERY request, so they are out at once.
+//   Coming back needs a new invite from an admin.
 //
-// Registration: a person with a proven e-mail (step 1) who is not an admin yet can send a request
-// (name + password). It waits as "pending" until an owner approves it in the admin «Команда» tab.
-// Main admins from the ADMIN_USERS secret can't be changed from the admin; registered people live in KV.
-//
-// Sign in with Google: when Cloudflare Access has Google as a login method, a person who came in through
-// Google needs no extra password (Google already protects the account, often with its own 2-step check).
-// A person who came in with the e-mail code must also enter their password, as before.
-// After both, the browser gets a short-lived HttpOnly session cookie. The GitHub key and, later,
-// the keys of the CRM, calendar, booking and social systems live only here, as Worker secrets.
+// Protection: PBKDF2 password hashes in KV (never public), 5 wrong passwords → e-mail locked 15 min,
+// 30 failures from one IP → IP locked 15 min, HttpOnly session cookie (8 h) bound to the user's
+// session version (password reset / removal kills old sessions), Origin check on every change (CSRF).
+// The GitHub key and, later, CRM/calendar/booking/social keys live only here, as Worker secrets.
 //
 // Secrets / vars (see worker/README.md):
-//   ACCESS_TEAM_DOMAIN  e.g. "linas.cloudflareaccess.com"
-//   ACCESS_AUD          the "Application Audience (AUD) tag" of the Access application
-//   ADMIN_USERS         JSON: [{"email":"…","salt":"<b64>","hash":"<b64>","iter":20000}]  (tools/make-user.mjs)
+//   ADMIN_USERS         optional emergency main admin: [{"email":"…","salt":"<b64>","hash":"<b64>","iter":20000}]
 //   SESSION_SECRET      long random string (signs session cookies)
 //   GITHUB_TOKEN        fine-grained token: only repo linas-studio, Contents read/write
 //   ALLOWED_ORIGIN      "https://linasmusicgroup.org"
-//   LOGIN_LIMIT         KV namespace: failed-login counters + registered people (key "users:v1")
+//   LOGIN_LIMIT         KV namespace: failed-login counters + team (key "users:v1")
+//   RESEND_API_KEY      optional: when set, a correct password is followed by a 6-digit code sent to the
+//                       e-mail (2-step login). Sent through resend.com. Without it, password only.
+//   MAIL_FROM           sender for the codes, e.g. "Lina's Studio <admin@linasmusicgroup.org>"
 
 const OWNER = "Lana234555";
 const REPO = "linas-studio";
@@ -31,11 +30,14 @@ const SESSION_HOURS = 8;
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
 const MIN_PASSWORD = 12;
-const MAX_PENDING = 20; // stop a flood of requests; the owner can reject old ones
+const MAX_INVITES = 30; // open invites at the same time
+const INVITE_DAYS = 7;
+const MAX_IP_FAILS = 30;
+const CODE_MINUTES = 10;
+const CODE_TRIES = 5;
+const CODE_SENDS = 5; // e-mails with a code per address per 15 min
 // admin = edits + publishes + manages the team; editor = edits + publishes
 const ROLES = ["admin", "editor"];
-// Access login methods that are strong enough on their own (no extra password)
-const PASSWORDLESS_IDPS = ["google", "google-apps"];
 
 // The only GitHub calls the admin needs. Everything else (settings, hooks, collaborators, other repos) is refused.
 const GITHUB_ALLOW = [
@@ -72,46 +74,6 @@ function log(event, data) {
   console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data }));
 }
 
-// ── Cloudflare Access JWT ──
-let certCache = { at: 0, keys: [] };
-async function accessKeys(env) {
-  if (Date.now() - certCache.at < 3600e3 && certCache.keys.length) return certCache.keys;
-  const r = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`);
-  if (!r.ok) throw new Error("certs " + r.status);
-  const { keys } = await r.json();
-  certCache = { at: Date.now(), keys };
-  return keys;
-}
-export function _resetCertCache() {
-  certCache = { at: 0, keys: [] };
-}
-async function verifyAccess(request, env) {
-  const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  let header, payload;
-  try {
-    header = JSON.parse(new TextDecoder().decode(unb64u(parts[0])));
-    payload = JSON.parse(new TextDecoder().decode(unb64u(parts[1])));
-  } catch (e) {
-    return null;
-  }
-  if (header.alg !== "RS256") return null;
-  const jwk = (await accessKeys(env)).find((k) => k.kid === header.kid);
-  if (!jwk) return null;
-  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64u(parts[2]), enc.encode(parts[0] + "." + parts[1]));
-  if (!ok) return null;
-  const now = Math.floor(Date.now() / 1000);
-  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!aud.includes(env.ACCESS_AUD)) return null;
-  if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return null;
-  if (!payload.exp || payload.exp < now || (payload.nbf && payload.nbf > now + 60)) return null;
-  if (!payload.email) return null;
-  return String(payload.email).toLowerCase();
-}
-
 // ── Users and passwords ──
 // Owners from the secret: role "owner", always active, can't be edited from the admin.
 function secretUsers(env) {
@@ -144,23 +106,8 @@ function mainEmail(list) {
   const m = admins.find((u) => u.main) || admins[0];
   return m ? m.email : null;
 }
-const publicUser = (u, main) => ({ email: u.email, name: u.name || "", role: normRole(u.role), status: u.status, fixed: !!u.fixed, main: !!u.fixed || u.email === main, via: u.via || "code", hasPassword: !!u.hash, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
+const publicUser = (u, main) => ({ email: u.email, name: u.name || "", role: normRole(u.role), status: u.status, fixed: !!u.fixed, main: !!u.fixed || u.email === main, hasPassword: !!u.hash, invited: !!u.invite, inviteExp: u.invite ? u.invite.exp : null, createdAt: u.createdAt || null, decidedAt: u.decidedAt || null, decidedBy: u.decidedBy || null });
 
-// Which login method did Cloudflare Access use? Asked from Cloudflare itself (get-identity) with the
-// person's own Access cookie; answer used only if it is about the same verified e-mail.
-async function accessVia(request, env, email) {
-  const m = (request.headers.get("cookie") || "").match(/(?:^|;\s*)CF_Authorization=([\w.-]+)/);
-  if (!m || !env.ACCESS_TEAM_DOMAIN) return "code";
-  try {
-    const r = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/get-identity`, { headers: { cookie: "CF_Authorization=" + m[1] } });
-    if (!r.ok) return "code";
-    const id = await r.json();
-    if (String(id.email || "").toLowerCase() !== email) return "code";
-    return PASSWORDLESS_IDPS.includes(String((id.idp && id.idp.type) || "").toLowerCase()) ? "google" : "code";
-  } catch (e) {
-    return "code";
-  }
-}
 async function hashPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iter = 20000;
   const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -201,8 +148,8 @@ async function clearFails(env, email) {
 async function hmacKey(env) {
   return crypto.subtle.importKey("raw", enc.encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
-async function makeSession(env, email) {
-  const payload = b64u(enc.encode(JSON.stringify({ e: email, exp: Date.now() + SESSION_HOURS * 3600e3 })));
+async function makeSession(env, user) {
+  const payload = b64u(enc.encode(JSON.stringify({ e: user.email, v: user.sv || 0, exp: Date.now() + SESSION_HOURS * 3600e3 })));
   const sig = b64u(await crypto.subtle.sign("HMAC", await hmacKey(env), enc.encode(payload)));
   return payload + "." + sig;
 }
@@ -210,10 +157,14 @@ async function readSession(request, env) {
   const m = (request.headers.get("cookie") || "").match(/(?:^|;\s*)lina_sess=([\w-]+\.[\w-]+)/);
   if (!m || !env.SESSION_SECRET) return null;
   const [payload, sig] = m[1].split(".");
-  const ok = await crypto.subtle.verify("HMAC", await hmacKey(env), unb64u(sig), enc.encode(payload));
-  if (!ok) return null;
-  const s = JSON.parse(new TextDecoder().decode(unb64u(payload)));
-  return s.exp > Date.now() ? s : null;
+  let ok = false, s = null;
+  try {
+    ok = await crypto.subtle.verify("HMAC", await hmacKey(env), unb64u(sig), enc.encode(payload));
+    if (ok) s = JSON.parse(new TextDecoder().decode(unb64u(payload)));
+  } catch (e) {
+    return null;
+  }
+  return s && s.exp > Date.now() ? s : null;
 }
 const cookie = (value, maxAge) => `lina_sess=${value}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 
@@ -244,84 +195,206 @@ async function githubProxy(request, env, sub, email) {
   return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
 }
 
+
+// ── Invites: random token in the link, only its SHA-256 is stored ──
+async function sha256hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function newInvite() {
+  const token = b64u(crypto.getRandomValues(new Uint8Array(32)));
+  return { token, invite: { h: await sha256hex(token), exp: Date.now() + INVITE_DAYS * 86400e3 } };
+}
+async function findInvite(env, token) {
+  if (!token || typeof token !== "string" || token.length > 100) return null;
+  const h = await sha256hex(token);
+  const list = await storedUsers(env);
+  const i = list.findIndex((u) => u.invite && u.invite.h === h);
+  if (i < 0) return null;
+  return { list, i, user: list[i], expired: list[i].invite.exp < Date.now() };
+}
+const inviteLink = (env, token) => (env.ALLOWED_ORIGIN || "") + "/admin/#invite=" + token;
+const cleanName = (v) => String(v || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60);
+const validEmail = (v) => /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[a-z]{2,}$/i.test(v);
+
+// ── Per-IP failure limit (password guessing over many e-mails) ──
+const ipOf = (request) => request.headers.get("cf-connecting-ip") || "?";
+async function ipLocked(env, ip) {
+  return env.LOGIN_LIMIT ? (Number(await env.LOGIN_LIMIT.get("ipfail:" + ip)) || 0) >= MAX_IP_FAILS : false;
+}
+async function ipFail(env, ip) {
+  if (!env.LOGIN_LIMIT) return;
+  const n = (Number(await env.LOGIN_LIMIT.get("ipfail:" + ip)) || 0) + 1;
+  await env.LOGIN_LIMIT.put("ipfail:" + ip, String(n), { expirationTtl: LOCK_MINUTES * 60 });
+}
+// Same work for unknown e-mails as for real ones, so timing doesn't tell which e-mails exist
+let dummyUser = null;
+async function dummyCheck(password) {
+  if (!dummyUser) dummyUser = await hashPassword("not-a-real-password-" + Math.random());
+  await checkPassword(dummyUser, password);
+}
+
+// Who is signed in: a valid session cookie of a person who is STILL active with the same session version
+async function currentUser(request, env) {
+  const s = await readSession(request, env);
+  if (!s) return null;
+  const user = await findUser(env, String(s.e || ""));
+  if (!isActive(user) || !user.hash || (user.sv || 0) !== (s.v || 0)) return null;
+  return user;
+}
+// ── E-mail code (second step after the password) ──
+const codeOn = (env) => !!(env.RESEND_API_KEY && env.MAIL_FROM && env.LOGIN_LIMIT);
+async function sendCode(env, email) {
+  const sent = Number(await env.LOGIN_LIMIT.get("otpsend:" + email)) || 0;
+  if (sent >= CODE_SENDS) return { ok: false, status: 429 };
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+  const code = String(n).padStart(6, "0");
+  await env.LOGIN_LIMIT.put("otp:" + email, JSON.stringify({ h: await sha256hex(email + ":" + code), exp: Date.now() + CODE_MINUTES * 60e3, tries: 0 }), { expirationTtl: CODE_MINUTES * 60 + 60 });
+  await env.LOGIN_LIMIT.put("otpsend:" + email, String(sent + 1), { expirationTtl: LOCK_MINUTES * 60 });
+  const text = `Ваш код для входу в адмінку Lina's Studio: ${code}\n\nКод діє ${CODE_MINUTES} хвилин. Якщо це були не ви, просто проігноруйте лист і повідомте адміністратора.`;
+  const html = `<div style="font-family:Inter,Arial,sans-serif;max-width:420px;margin:0 auto;padding:28px;color:#3a423f"><p style="margin:0 0 6px;color:#7c8682">Lina's Studio · вхід для команди</p><h1 style="margin:0 0 18px;color:#111614;font-size:22px">Код для входу</h1><div style="font-size:34px;letter-spacing:10px;font-weight:600;color:#111614;background:#eef2f0;border-radius:14px;padding:16px 0;text-align:center">${code}</div><p style="margin:18px 0 0;font-size:14px">Код діє ${CODE_MINUTES} хвилин. Якщо це були не ви, проігноруйте лист і повідомте адміністратора.</p></div>`;
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [email], subject: "Код для входу: " + code, text, html }),
+    });
+    if (!r.ok) {
+      log("code_send_fail", { email, status: r.status });
+      return { ok: false, status: 502 };
+    }
+  } catch (e) {
+    log("code_send_fail", { email, error: String(e) });
+    return { ok: false, status: 502 };
+  }
+  log("code_sent", { email });
+  return { ok: true };
+}
+
+const isMainOf = (env, user, stored) => !!user.fixed || (!secretUsers(env).length && mainEmail(stored) === user.email);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return json({ message: "not found" }, 404);
     const route = url.pathname.slice(5);
+    const ip = ipOf(request);
 
     // CSRF: state-changing calls must come from the admin page itself
     if (request.method !== "GET" && request.method !== "HEAD") {
       if (request.headers.get("origin") !== env.ALLOWED_ORIGIN) return json({ message: "bad origin" }, 403);
     }
 
-    const email = await verifyAccess(request, env).catch(() => null);
-    if (!email) return json({ message: "access required" }, 401);
-    const user = await findUser(env, email);
-
-    const via = route === "me" || route === "register" || route === "login" ? await accessVia(request, env, email) : null;
+    // ── Public: who am I (the admin uses a JSON answer here to switch to this login) ──
     if (route === "me" && request.method === "GET") {
-      if (!user) return json({ email, status: "new", via });
-      const s = isActive(user) ? await readSession(request, env) : null;
-      const isMain = !!user.fixed || (!secretUsers(env).length && user.status === "active" && mainEmail(await storedUsers(env)) === email);
-      return json({ email, status: user.status, role: normRole(user.role), main: isMain, name: user.name || "", via, needsPassword: via !== "google", hasPassword: !!user.hash, session: !!(s && s.e === email) });
+      const user = await currentUser(request, env);
+      if (!user) return json({ session: false, login: "password" });
+      const stored = await storedUsers(env);
+      return json({ session: true, email: user.email, status: "active", role: normRole(user.role), main: isMainOf(env, user, stored), name: user.name || "" });
     }
 
-    // Registration request: only for a proven e-mail that has no account yet
-    if (route === "register" && request.method === "POST") {
-      if (user) return json({ message: "already registered", status: user.status }, 409);
-      if (!env.LOGIN_LIMIT) return json({ message: "registration is off" }, 503);
-      const body = await readBody(request);
-      const name = String(body.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60);
-      const password = String(body.password || "");
-      if (!name) return json({ message: "name required" }, 400);
-      // through Google the password is optional (only needed to sign in with the e-mail code later)
-      if ((via !== "google" || password) && (password.length < MIN_PASSWORD || password.length > 200)) return json({ message: "password too short", min: MIN_PASSWORD }, 400);
-      const list = await storedUsers(env);
-      if (list.filter((u) => u.status === "pending").length >= MAX_PENDING) return json({ message: "too many requests" }, 429);
-      list.push({ email, name, role: "editor", status: "pending", via, createdAt: new Date().toISOString(), ...(password ? await hashPassword(password) : {}) });
-      await saveUsers(env, list);
-      log("register", { email });
-      return json({ ok: true, status: "pending" }, 201);
-    }
-
-    if (!user) {
-      log("unknown_user", { email });
-      return json({ message: "not an admin" }, 403);
-    }
-    if (!isActive(user)) return json({ message: user.status === "pending" ? "waiting for approval" : "access denied", status: user.status }, 403);
-
+    // ── Public: e-mail + password ──
     if (route === "login" && request.method === "POST") {
-      if (await isLocked(env, email)) {
-        log("login_locked", { email });
+      const body = await readBody(request);
+      const email = String(body.email || "").trim().toLowerCase().slice(0, 254);
+      const password = String(body.password || "").slice(0, 200);
+      if (!email || !password) return json({ message: "email and password required" }, 400);
+      if ((await ipLocked(env, ip)) || (await isLocked(env, email))) {
+        log("login_locked", { email, ip });
         return json({ message: "locked", minutes: LOCK_MINUTES }, 429);
       }
-      const body = await readBody(request);
-      if (via === "google") {
-        log("login_ok", { email, via });
-        return json({ ok: true, email, via }, 200, { "set-cookie": cookie(await makeSession(env, email), SESSION_HOURS * 3600) });
-      }
-      if (!user.hash) return json({ message: "use google", via }, 409);
-      if (!body.password || !(await checkPassword(user, String(body.password)))) {
+      const user = await findUser(env, email);
+      const ok = isActive(user) && user.hash ? await checkPassword(user, password) : (await dummyCheck(password), false);
+      if (!ok) {
         await noteFail(env, email);
-        log("login_fail", { email });
-        return json({ message: "wrong password" }, 401);
+        await ipFail(env, ip);
+        log("login_fail", { email, ip, known: !!user });
+        return json({ message: "wrong email or password" }, 401);
+      }
+      if (codeOn(env)) {
+        // Step 2: a code to the e-mail. No session until the code is entered.
+        const sent = await sendCode(env, email);
+        if (!sent.ok) return json({ message: sent.status === 429 ? "too many codes" : "could not send the code" }, sent.status);
+        log("login_password_ok", { email, ip });
+        return json({ ok: true, needCode: true, minutes: CODE_MINUTES });
       }
       await clearFails(env, email);
-      log("login_ok", { email });
-      return json({ ok: true, email }, 200, { "set-cookie": cookie(await makeSession(env, email), SESSION_HOURS * 3600) });
+      log("login_ok", { email, ip });
+      return json({ ok: true, email }, 200, { "set-cookie": cookie(await makeSession(env, user), SESSION_HOURS * 3600) });
+    }
+    if (route === "login/code" && request.method === "POST") {
+      if (!codeOn(env)) return json({ message: "not found" }, 404);
+      const body = await readBody(request);
+      const email = String(body.email || "").trim().toLowerCase().slice(0, 254);
+      const code = String(body.code || "").replace(/\D/g, "");
+      if (body.resend) {
+        // «Надіслати ще раз»: only while a code started by a correct password is still waiting
+        if (!(await env.LOGIN_LIMIT.get("otp:" + email))) return json({ message: "start again" }, 410);
+        const sent = await sendCode(env, email);
+        return sent.ok ? json({ ok: true, minutes: CODE_MINUTES }) : json({ message: "could not send" }, sent.status);
+      }
+      if ((await ipLocked(env, ip)) || (await isLocked(env, email))) return json({ message: "locked", minutes: LOCK_MINUTES }, 429);
+      let rec = null;
+      try { rec = JSON.parse((await env.LOGIN_LIMIT.get("otp:" + email)) || "null"); } catch (e) {}
+      if (!rec || rec.exp < Date.now()) return json({ message: "start again" }, 410);
+      const user = await findUser(env, email);
+      if (!isActive(user) || !user.hash) return json({ message: "start again" }, 410);
+      if (code.length !== 6 || (await sha256hex(email + ":" + code)) !== rec.h) {
+        rec.tries = (rec.tries || 0) + 1;
+        await ipFail(env, ip);
+        if (rec.tries >= CODE_TRIES) {
+          await env.LOGIN_LIMIT.delete("otp:" + email);
+          await noteFail(env, email);
+          log("code_fail_max", { email, ip });
+          return json({ message: "start again" }, 410);
+        }
+        await env.LOGIN_LIMIT.put("otp:" + email, JSON.stringify(rec), { expirationTtl: CODE_MINUTES * 60 + 60 });
+        log("code_fail", { email, ip });
+        return json({ message: "wrong code", left: CODE_TRIES - rec.tries }, 401);
+      }
+      await env.LOGIN_LIMIT.delete("otp:" + email);
+      await clearFails(env, email);
+      log("login_ok", { email, ip, code: true });
+      return json({ ok: true, email }, 200, { "set-cookie": cookie(await makeSession(env, user), SESSION_HOURS * 3600) });
     }
     if (route === "logout" && request.method === "POST") {
-      log("logout", { email });
       return json({ ok: true }, 200, { "set-cookie": cookie("", 0) });
     }
 
-    // Everything below needs the password session too
-    const s = await readSession(request, env);
-    if (!s || s.e !== email) return json({ message: "login required" }, 401);
+    // ── Public: invite link. GET shows whose invite it is, POST sets the password and signs in ──
+    if (route === "invite") {
+      if (!env.LOGIN_LIMIT) return json({ message: "off" }, 503);
+      if (await ipLocked(env, ip)) return json({ message: "locked", minutes: LOCK_MINUTES }, 429);
+      const body = request.method === "POST" ? await readBody(request) : {};
+      const token = request.method === "POST" ? body.token : url.searchParams.get("t");
+      const found = await findInvite(env, token);
+      if (!found) {
+        await ipFail(env, ip);
+        return json({ message: "invite not found" }, 404);
+      }
+      if (found.expired) return json({ message: "invite expired" }, 410);
+      const u = found.user;
+      if (request.method === "GET") return json({ email: u.email, name: u.name || "", role: normRole(u.role), reset: u.status === "active" });
+      if (request.method !== "POST") return json({ message: "not found" }, 404);
+      const password = String(body.password || "");
+      if (password.length < MIN_PASSWORD || password.length > 200) return json({ message: "password too short", min: MIN_PASSWORD }, 400);
+      const name = cleanName(body.name) || u.name || "";
+      const list = found.list;
+      const next = { ...u, name, status: "active", sv: (u.sv || 0) + 1, joinedAt: u.joinedAt || new Date().toISOString(), ...(await hashPassword(password)) };
+      delete next.invite;
+      list[found.i] = next;
+      await saveUsers(env, list);
+      await clearFails(env, next.email);
+      log("invite_accepted", { email: next.email, ip });
+      return json({ ok: true, email: next.email }, 200, { "set-cookie": cookie(await makeSession(env, next), SESSION_HOURS * 3600) });
+    }
 
-    // Team: admins see everyone and approve / reject / change role / remove; the main admin can transfer
-    // the main role to someone else and then leave. There is always at least one admin.
+    // ── Everything below needs a signed-in, still active team member ──
+    const user = await currentUser(request, env);
+    if (!user) return json({ message: "login required" }, 401, { "set-cookie": cookie("", 0) });
+    const email = user.email;
+
+    // Team: admins invite people, change roles, remove; the main admin can transfer the main role and then leave.
     if (route === "users") {
       const stored = await storedUsers(env);
       const fixedMain = secretUsers(env)[0];
@@ -332,8 +405,7 @@ export default {
         if (String(body.email || "").toLowerCase() !== email) return json({ message: "only yourself" }, 400);
         if (user.fixed) return json({ message: "main admin is set in server settings (ADMIN_USERS)" }, 400);
         if (email === main) return json({ message: "transfer main admin first" }, 409);
-        const rest = stored.filter((u) => u.email !== email);
-        await saveUsers(env, rest);
+        await saveUsers(env, stored.filter((u) => u.email !== email));
         log("team_leave", { email });
         return json({ ok: true, left: true }, 200, { "set-cookie": cookie("", 0) });
       }
@@ -342,45 +414,72 @@ export default {
         const all = [...secretUsers(env), ...stored.filter((u) => !secretUsers(env).some((o) => o.email === u.email))];
         return json({ users: all.map((u) => publicUser(u, main)), me: email });
       }
-      if (request.method === "POST") {
-        const target = String(body.email || "").toLowerCase();
-        const action = String(body.action || "");
-        if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main admin from server settings can't be changed here" }, 400);
-        const list = stored;
-        const i = list.findIndex((u) => u.email === target);
-        if (i < 0) return json({ message: "not found" }, 404);
-        const stamp = { decidedAt: new Date().toISOString(), decidedBy: email };
-        if (target === email) return json({ message: "can't change yourself" }, 400);
-        if (action === "transfer") {
-          // Only the main admin hands over the main role; the receiver becomes admin, the giver stays admin
-          if (email !== main) return json({ message: "only the main admin can transfer" }, 403);
-          if (fixedMain) return json({ message: "main admin is set in server settings (ADMIN_USERS)" }, 400);
-          if (list[i].status !== "active") return json({ message: "not active" }, 400);
-          list.forEach((u) => delete u.main);
-          list[i] = { ...list[i], role: "admin", main: true, ...stamp };
-          const me = list.findIndex((u) => u.email === email);
-          if (me >= 0) list[me] = { ...list[me], role: "admin" };
-          await saveUsers(env, list);
-          log("team_transfer", { from: email, to: target });
-          return json({ ok: true, user: publicUser(list[i], target) });
-        }
-        if (target === main) return json({ message: "the main admin can't be changed; they can transfer the role" }, 400);
-        const role = body.role === undefined ? normRole(list[i].role) : String(body.role);
+      if (request.method !== "POST") return json({ message: "not found" }, 404);
+      const action = String(body.action || "");
+      const target = String(body.email || "").trim().toLowerCase();
+      const list = stored;
+      const stamp = { decidedAt: new Date().toISOString(), decidedBy: email };
+
+      // New invite: the only way into the admin
+      if (action === "invite") {
+        if (!validEmail(target)) return json({ message: "bad email" }, 400);
+        const role = String(body.role || "editor");
         if (!ROLES.includes(role)) return json({ message: "bad role" }, 400);
-        if (action === "approve") list[i] = { ...list[i], status: "active", role: normRole(role), ...stamp };
-        else if (action === "reject") list[i] = { ...list[i], status: "rejected", ...stamp };
-        else if (action === "role") {
-          if (list[i].status !== "active") return json({ message: "not active" }, 400);
-          list[i] = { ...list[i], role };
-        } else if (action === "remove") list.splice(i, 1);
-        else return json({ message: "bad action" }, 400);
-        // never leave the team without an admin
-        if (!mainEmail(list) && !secretUsers(env).length) return json({ message: "at least one admin must stay" }, 409);
+        if (secretUsers(env).some((u) => u.email === target) || list.some((u) => u.email === target)) return json({ message: "already in the team or invited" }, 409);
+        if (list.filter((u) => u.status === "invited").length >= MAX_INVITES) return json({ message: "too many open invites" }, 429);
+        const { token, invite } = await newInvite();
+        list.push({ email: target, name: cleanName(body.name), role, status: "invited", invite, createdAt: new Date().toISOString(), invitedBy: email });
         await saveUsers(env, list);
-        log("team_" + action, { by: email, email: target, role });
-        return json({ ok: true, user: list[i] && list[i].email === target ? publicUser(list[i], fixedMain ? fixedMain.email : mainEmail(list)) : null });
+        log("team_invite", { by: email, email: target, role });
+        return json({ ok: true, link: inviteLink(env, token), expires: invite.exp }, 201);
       }
-      return json({ message: "not found" }, 404);
+
+      if (secretUsers(env).some((u) => u.email === target)) return json({ message: "main admin from server settings can't be changed here" }, 400);
+      const i = list.findIndex((u) => u.email === target);
+      if (i < 0) return json({ message: "not found" }, 404);
+      if (target === email) return json({ message: "can't change yourself" }, 400);
+
+      if (action === "transfer") {
+        // Only the main admin hands over the main role; the receiver becomes admin, the giver stays admin
+        if (email !== main) return json({ message: "only the main admin can transfer" }, 403);
+        if (fixedMain) return json({ message: "main admin is set in server settings (ADMIN_USERS)" }, 400);
+        if (list[i].status !== "active") return json({ message: "not active" }, 400);
+        list.forEach((u) => delete u.main);
+        list[i] = { ...list[i], role: "admin", main: true, ...stamp };
+        const me = list.findIndex((u) => u.email === email);
+        if (me >= 0) list[me] = { ...list[me], role: "admin" };
+        await saveUsers(env, list);
+        log("team_transfer", { from: email, to: target });
+        return json({ ok: true, user: publicUser(list[i], target) });
+      }
+      if (target === main) return json({ message: "the main admin can't be changed; they can transfer the role" }, 400);
+
+      if (action === "reinvite") {
+        // New link for an invite that expired or got lost, or a password reset for a team member.
+        // A reset logs the person out everywhere at once; the old password stops working.
+        const { token, invite } = await newInvite();
+        const reset = list[i].status === "active";
+        const next = { ...list[i], invite, ...stamp };
+        if (reset) {
+          next.sv = (next.sv || 0) + 1;
+          delete next.salt; delete next.hash; delete next.iter;
+        } else next.status = "invited";
+        list[i] = next;
+        await saveUsers(env, list);
+        log("team_reinvite", { by: email, email: target, reset });
+        return json({ ok: true, link: inviteLink(env, token), expires: invite.exp, reset });
+      }
+      if (action === "role") {
+        const role = String(body.role || "");
+        if (!ROLES.includes(role)) return json({ message: "bad role" }, 400);
+        list[i] = { ...list[i], role };
+      } else if (action === "remove") list.splice(i, 1);
+      else return json({ message: "bad action" }, 400);
+      // never leave the team without an admin
+      if (!mainEmail(list) && !secretUsers(env).length) return json({ message: "at least one admin must stay" }, 409);
+      await saveUsers(env, list);
+      log("team_" + action, { by: email, email: target });
+      return json({ ok: true });
     }
 
     if (route.startsWith("github/")) return githubProxy(request, env, route.slice(7), email);
