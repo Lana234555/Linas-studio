@@ -579,6 +579,17 @@ body {
   }
   .plan-card .pr-right { text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
   .plan-card .pr-discount { margin-top: 2px; }
+  /* Narrow phones: let tracks shrink below their content and wrap long words (PL/EN/RU) */
+  .pricing-cards-row.plans-4, .pricing-cards-row.plans-3 { grid-template-columns: minmax(0, 1fr); }
+  .plan-card { min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-card .price-row, .plan-card .pr-left, .plan-card .pr-right { min-width: 0; }
+  .plan-card .pc-title, .plan-card .pc-sub, .plan-card .pr-label, .plan-card .pr-note { overflow-wrap: anywhere; hyphens: auto; }
+  .plan-card .pr-discount { white-space: normal; max-width: 100%; line-height: 1.3; border-radius: 10px; }
+}
+@media (max-width: 374px) {
+  /* Very narrow phones (320–374px): one price tile per row so nothing is squeezed */
+  .plan-card { grid-template-columns: minmax(0, 1fr); padding: 18px 14px 16px; }
+  .plan-card .price-row, .plan-card .price-row:last-child { padding: 9px 12px; }
 }
 
 /* ── INSTRUMENT TEACHERS ── */
