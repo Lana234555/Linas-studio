@@ -1051,6 +1051,10 @@
     return { style: "basic", badge: "Basic", title: { ru: "", en: "", pl: "" }, sub: { ru: "", en: "", pl: "" }, minutes: 50, trial: 0, single: 0, sub4per: 0, sub4total: 0, sub4disc: 0, sub8per: 0, sub8total: 0, sub8disc: 0 };
   }
   function recalc(p) {
+    // per-lesson price of a subscription left empty: take the single-lesson price, so sums are never 0
+    if (!(Number(p.sub4per) > 0) && Number(p.single) > 0) p.sub4per = Number(p.single);
+    if (!(Number(p.sub8per) > 0) && Number(p.single) > 0) p.sub8per = Number(p.single);
+    if (!(Number(p.single) > 0)) toast("Спочатку вкажіть ціну разового заняття.", true);
     p.sub4total = p.sub4per * 4;
     p.sub8total = p.sub8per * 8;
     p.sub4disc = p.single ? Math.max(0, Math.round((1 - p.sub4per / p.single) * 100)) : 0;
