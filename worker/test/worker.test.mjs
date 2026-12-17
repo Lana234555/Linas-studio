@@ -91,6 +91,7 @@ test("correct password → HttpOnly Secure SameSite=Strict cookie; GitHub works 
   const r = await call("login", { method: "POST", body: { email: " LANA@example.com ", password: MAIN_PASS } });
   assert.equal(r.status, 200);
   assert.match(r.setCookie, /HttpOnly/); assert.match(r.setCookie, /Secure/); assert.match(r.setCookie, /SameSite=Strict/);
+  assert.match(r.setCookie, /Path=\/api;/); assert.match(r.setCookie, /Path=\/crm;/); // one login for admin and CRM
   const ck = r.setCookie.split(";")[0];
   assert.deepEqual((await call("me", { cookie: ck })).json, { session: true, email: MAIN, status: "active", role: "admin", main: true, name: "Лана" });
   ghCalls.length = 0;

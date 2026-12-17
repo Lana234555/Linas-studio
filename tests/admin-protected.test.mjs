@@ -38,7 +38,9 @@ const srv = http.createServer(async (req, res) => {
   if (u.startsWith("/api/")) {
     const body = await new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
     const out = await worker.fetch(new Request(ORIGIN + req.url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body }), env);
-    res.writeHead(out.status, Object.fromEntries(out.headers));
+    const hs = Object.fromEntries(out.headers);
+    if (out.headers.getSetCookie().length) hs["set-cookie"] = out.headers.getSetCookie();
+    res.writeHead(out.status, hs);
     return res.end(Buffer.from(await out.arrayBuffer()));
   }
   let p = decodeURIComponent(u); if (p.endsWith("/")) p += "index.html";
@@ -105,9 +107,13 @@ await shot(A.pg, "team-3-invited");
 
 // ── The invited person opens the link on a phone, sets a password, is in ──
 const P = await newPage(390, 844);
-await P.pg.goto(link);
+await P.pg.route("**/api/me", async (r) => { await new Promise((ok) => setTimeout(ok, 800)); r.continue().catch(() => {}); }); // slow network
+await P.pg.goto(link, { waitUntil: "domcontentloaded" });
+out.noFlashBeforeLogin = await P.pg.evaluate(() => getComputedStyle(document.querySelector(".topbar")).display === "none");
 await P.pg.waitForSelector("#inviteBox", { state: "visible" });
 out.inviteShowsEmail = await P.pg.inputValue("#inviteUser");
+await P.pg.fill("#invitePass", "abc"); await P.pg.click("#inviteBox .pw-wrap:has(#invitePass) .pw-eye");
+out.eyeOnNewPassword = [await P.pg.getAttribute("#invitePass", "type"), await P.pg.textContent("#inviteBox .pw-wrap:has(#invitePass) .pw-eye")];
 await shot(P.pg, "invite-1-phone");
 await P.pg.fill("#invitePass", "olena long password"); await P.pg.fill("#invitePass2", "different password!"); await P.pg.click("#inviteBtn");
 out.mismatch = await P.pg.textContent("#inviteError");
@@ -178,11 +184,15 @@ await M.pg.waitForSelector("#codeError", { state: "visible" });
 out.wrongCode = await M.pg.textContent("#codeError");
 await M.pg.locator("#codeRow .code-box").first().focus();
 await M.pg.keyboard.type(code);
+await M.pg.click("#codeBtn", { force: true }).catch(() => {}); // people also press «Увійти» after the code auto-submits
+await M.pg.keyboard.press("Enter").catch(() => {});
 await M.pg.waitForSelector(".tab", { state: "visible", timeout: 8000 });
-out.inWithCode = true;
+await M.pg.waitForTimeout(1500);
+out.inWithCode = await M.pg.evaluate(() => !document.body.classList.contains("login-mode") && document.getElementById("loginView").hidden);
+await shot(M.pg, "after-code");
 out.errors = errs; out.csp = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
-const bad = !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
+const bad = !out.noFlashBeforeLogin || out.eyeOnNewPassword[0] !== "text" || !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
 if (bad) { console.error("FAIL"); process.exit(1); }
 console.log("PASS");

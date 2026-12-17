@@ -2990,6 +2990,9 @@
       state.content.events = state.content.events || [];
       loadDraft();
       $("loadingView").hidden = true;
+      // a late answer from the login screen (e.g. a second «Увійти» click) must not leave its layout on
+      document.body.classList.remove("login-mode");
+      $("loginView").hidden = true;
       $("tabs").hidden = false;
       $("teamTab").hidden = !(API && state.me && state.me.role === "admin");
       if ($("teamTab").hidden && state.tab === "team") state.tab = "events";
@@ -3153,6 +3156,9 @@
     let me = null;
     try { me = await (await fetch(API_BASE + "me", { credentials: "same-origin", cache: "no-store" })).json(); } catch (e) {}
     if (!me || !me.session) return showLogin("Не вдалося увійти. Оновіть сторінку і спробуйте ще раз.");
+    // Came from the CRM (/admin/?next=/crm/...): go back there, signed in
+    const next = new URLSearchParams(location.search).get("next") || "";
+    if (/^\/crm(\/[\w\-\/.?=&%#]*)?$/.test(next)) { location.href = next; return; }
     state.me = me;
     start();
   }
@@ -3183,17 +3189,21 @@
     b.setAttribute("maxlength", i === 0 ? "6" : "1");
   });
   const codeCall = (body) => fetch(API_BASE + "login/code", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  let codeBusy = false;
   $("codeForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    // one check at a time, and none once we're in (auto-submit + a click on «Увійти» must not send twice)
+    if (codeBusy || $("codeBox").hidden) return;
     const code = codeBoxes().map((b) => b.value).join("");
     const err = (t) => { $("codeError").textContent = t; $("codeError").hidden = !t; };
     if (code.length !== 6) return err("Введіть усі 6 цифр.");
-    if ($("codeBtn").disabled) return;
     err("");
+    codeBusy = true;
     busy($("codeBtn"), true, "Перевіряю…");
     const r = await codeCall({ email: $("codeBox").dataset.email, code });
+    if (r && r.ok) { $("codeBox").hidden = true; await enterApi(); busy($("codeBtn"), false); codeBusy = false; return; }
     busy($("codeBtn"), false);
-    if (r && r.ok) return enterApi();
+    codeBusy = false;
     codeBoxes().forEach((b) => (b.value = ""));
     codeBoxes()[0].focus();
     if (!r) return err("Немає зв'язку. Перевірте інтернет і спробуйте ще раз.");
@@ -3304,11 +3314,17 @@
 
 
   // «Показати / Сховати» password; «← Вже маю пароль» back to the sign-in
-  document.querySelectorAll(".pw-eye").forEach((eye) => eye.addEventListener("click", () => {
-    const inp = eye.previousElementSibling;
+  // One handler for every «Показати» (also inside the invite form); keeps the cursor in the field
+  document.addEventListener("pointerdown", (e) => { if (e.target.closest(".pw-eye")) e.preventDefault(); });
+  document.addEventListener("click", (e) => {
+    const eye = e.target.closest(".pw-eye");
+    if (!eye) return;
+    e.preventDefault();
+    const inp = eye.parentElement.querySelector("input");
     inp.type = inp.type === "password" ? "text" : "password";
     eye.textContent = inp.type === "password" ? "Показати" : "Сховати";
-  }));
+    eye.setAttribute("aria-label", inp.type === "password" ? "Показати пароль" : "Сховати пароль");
+  });
   $("havePass").addEventListener("click", () => { history.replaceState(null, "", location.pathname); showLogin(); $("emailInput").value = $("inviteUser").value || $("emailInput").value; });
   // An invite link pasted into an already open admin tab only changes the #hash: reload to show it
   window.addEventListener("hashchange", () => { if (/^#invite=/.test(location.hash)) location.reload(); });

@@ -59,10 +59,9 @@ const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 function json(body, status = 200, extra = {}) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra },
-  });
+  const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  for (const [k, v] of Object.entries(extra)) (Array.isArray(v) ? v : [v]).forEach((x) => headers.append(k, x));
+  return new Response(JSON.stringify(body), { status, headers });
 }
 function timingSafeEqual(a, b) {
   if (a.length !== b.length) return false;
@@ -166,7 +165,10 @@ async function readSession(request, env) {
   }
   return s && s.exp > Date.now() ? s : null;
 }
-const cookie = (value, maxAge) => `lina_sess=${value}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+// The same session cookie twice: for this API (/api) and for the CRM (/crm), which checks it with the same
+// SESSION_SECRET and the same KV users:v1 — one login for the admin and the CRM. Not sent to the public site.
+const COOKIE_PATHS = ["/api", "/crm"];
+const cookie = (value, maxAge) => COOKIE_PATHS.map((p) => `lina_sess=${value}; Path=${p}; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`);
 
 // ── GitHub proxy ──
 async function githubProxy(request, env, sub, email) {
