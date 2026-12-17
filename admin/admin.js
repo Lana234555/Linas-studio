@@ -3314,11 +3314,17 @@
 
 
   // «Показати / Сховати» password; «← Вже маю пароль» back to the sign-in
-  document.querySelectorAll(".pw-eye").forEach((eye) => eye.addEventListener("click", () => {
-    const inp = eye.previousElementSibling;
+  // One handler for every «Показати» (also inside the invite form); keeps the cursor in the field
+  document.addEventListener("pointerdown", (e) => { if (e.target.closest(".pw-eye")) e.preventDefault(); });
+  document.addEventListener("click", (e) => {
+    const eye = e.target.closest(".pw-eye");
+    if (!eye) return;
+    e.preventDefault();
+    const inp = eye.parentElement.querySelector("input");
     inp.type = inp.type === "password" ? "text" : "password";
     eye.textContent = inp.type === "password" ? "Показати" : "Сховати";
-  }));
+    eye.setAttribute("aria-label", inp.type === "password" ? "Показати пароль" : "Сховати пароль");
+  });
   $("havePass").addEventListener("click", () => { history.replaceState(null, "", location.pathname); showLogin(); $("emailInput").value = $("inviteUser").value || $("emailInput").value; });
   // An invite link pasted into an already open admin tab only changes the #hash: reload to show it
   window.addEventListener("hashchange", () => { if (/^#invite=/.test(location.hash)) location.reload(); });

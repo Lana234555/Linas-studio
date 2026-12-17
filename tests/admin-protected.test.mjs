@@ -107,9 +107,13 @@ await shot(A.pg, "team-3-invited");
 
 // ── The invited person opens the link on a phone, sets a password, is in ──
 const P = await newPage(390, 844);
-await P.pg.goto(link);
+await P.pg.route("**/api/me", async (r) => { await new Promise((ok) => setTimeout(ok, 800)); r.continue().catch(() => {}); }); // slow network
+await P.pg.goto(link, { waitUntil: "domcontentloaded" });
+out.noFlashBeforeLogin = await P.pg.evaluate(() => getComputedStyle(document.querySelector(".topbar")).display === "none");
 await P.pg.waitForSelector("#inviteBox", { state: "visible" });
 out.inviteShowsEmail = await P.pg.inputValue("#inviteUser");
+await P.pg.fill("#invitePass", "abc"); await P.pg.click("#inviteBox .pw-wrap:has(#invitePass) .pw-eye");
+out.eyeOnNewPassword = [await P.pg.getAttribute("#invitePass", "type"), await P.pg.textContent("#inviteBox .pw-wrap:has(#invitePass) .pw-eye")];
 await shot(P.pg, "invite-1-phone");
 await P.pg.fill("#invitePass", "olena long password"); await P.pg.fill("#invitePass2", "different password!"); await P.pg.click("#inviteBtn");
 out.mismatch = await P.pg.textContent("#inviteError");
@@ -189,6 +193,6 @@ await shot(M.pg, "after-code");
 out.errors = errs; out.csp = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
-const bad = !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
+const bad = !out.noFlashBeforeLogin || out.eyeOnNewPassword[0] !== "text" || !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
 if (bad) { console.error("FAIL"); process.exit(1); }
 console.log("PASS");
