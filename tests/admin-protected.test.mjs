@@ -112,8 +112,14 @@ await P.pg.goto(link, { waitUntil: "domcontentloaded" });
 out.noFlashBeforeLogin = await P.pg.evaluate(() => getComputedStyle(document.querySelector(".topbar")).display === "none");
 await P.pg.waitForSelector("#inviteBox", { state: "visible" });
 out.inviteShowsEmail = await P.pg.inputValue("#inviteUser");
-await P.pg.fill("#invitePass", "abc"); await P.pg.click("#inviteBox .pw-wrap:has(#invitePass) .pw-eye");
-out.eyeOnNewPassword = [await P.pg.getAttribute("#invitePass", "type"), await P.pg.textContent("#inviteBox .pw-wrap:has(#invitePass) .pw-eye")];
+await P.pg.fill("#invitePass", "abc");
+const eyeBox = await P.pg.locator("#inviteBox .pw-wrap:has(#invitePass) .pw-eye").boundingBox();
+await P.pg.mouse.move(eyeBox.x + eyeBox.width / 2, eyeBox.y + eyeBox.height / 2);
+await P.pg.mouse.down();
+const whileHeld = await P.pg.getAttribute("#invitePass", "type");
+await shot(P.pg, "invite-eye-held");
+await P.pg.mouse.up();
+out.eyeOnNewPassword = [whileHeld, await P.pg.getAttribute("#invitePass", "type")]; // held → text, released → password
 await shot(P.pg, "invite-1-phone");
 await P.pg.fill("#invitePass", "olena long password"); await P.pg.fill("#invitePass2", "different password!"); await P.pg.click("#inviteBtn");
 out.mismatch = await P.pg.textContent("#inviteError");
@@ -193,6 +199,6 @@ await shot(M.pg, "after-code");
 out.errors = errs; out.csp = csp;
 console.log(JSON.stringify(out, null, 1));
 await b.close(); srv.close();
-const bad = !out.noFlashBeforeLogin || out.eyeOnNewPassword[0] !== "text" || !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
+const bad = !out.noFlashBeforeLogin || out.eyeOnNewPassword.join() !== "text,password" || !out.inWithCode || !out.linkLooksRight || !out.copied || !out.invitedIn || !out.editorNoTeamTab || !out.removedSessionDead || !out.resetKillsSession || !out.githubServerKeyOnly || errs.length || csp.length;
 if (bad) { console.error("FAIL"); process.exit(1); }
 console.log("PASS");

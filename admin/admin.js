@@ -3314,18 +3314,28 @@
 
 
   // «Показати / Сховати» password; «← Вже маю пароль» back to the sign-in
-  // One handler for every «Показати» (also inside the invite form); keeps the cursor in the field
-  document.addEventListener("pointerdown", (e) => { if (e.target.closest(".pw-eye")) e.preventDefault(); });
-  document.addEventListener("click", (e) => {
-    const eye = e.target.closest(".pw-eye");
-    if (!eye) return;
-    e.preventDefault();
+  // Eye in password fields: the password is visible only while the eye is held down (mouse, finger or Space/Enter)
+  const eyeOf = (e) => e.target.closest && e.target.closest(".pw-eye");
+  const peek = (eye, on) => {
     const inp = eye.parentElement.querySelector("input");
-    inp.type = inp.type === "password" ? "text" : "password";
-    eye.textContent = inp.type === "password" ? "Показати" : "Сховати";
-    eye.setAttribute("aria-label", inp.type === "password" ? "Показати пароль" : "Сховати пароль");
+    inp.type = on ? "text" : "password";
+    eye.classList.toggle("on", on);
+  };
+  let held = null;
+  document.addEventListener("pointerdown", (e) => {
+    const eye = eyeOf(e);
+    if (!eye) return;
+    e.preventDefault(); // keep the cursor in the field
+    held = eye;
+    try { eye.setPointerCapture(e.pointerId); } catch (x) {}
+    peek(eye, true);
   });
-  $("havePass").addEventListener("click", () => { history.replaceState(null, "", location.pathname); showLogin(); $("emailInput").value = $("inviteUser").value || $("emailInput").value; });
+  const release = () => { if (held) { peek(held, false); held = null; } };
+  ["pointerup", "pointercancel", "blur"].forEach((t) => (t === "blur" ? window : document).addEventListener(t, release));
+  document.addEventListener("click", (e) => { if (eyeOf(e)) e.preventDefault(); });
+  document.addEventListener("contextmenu", (e) => { if (eyeOf(e)) e.preventDefault(); }); // long press on phones
+  document.addEventListener("keydown", (e) => { const eye = eyeOf(e); if (eye && (e.key === " " || e.key === "Enter")) { e.preventDefault(); peek(eye, true); } });
+  document.addEventListener("keyup", (e) => { const eye = eyeOf(e); if (eye && (e.key === " " || e.key === "Enter")) peek(eye, false); });  $("havePass").addEventListener("click", () => { history.replaceState(null, "", location.pathname); showLogin(); $("emailInput").value = $("inviteUser").value || $("emailInput").value; });
   // An invite link pasted into an already open admin tab only changes the #hash: reload to show it
   window.addEventListener("hashchange", () => { if (/^#invite=/.test(location.hash)) location.reload(); });
 
