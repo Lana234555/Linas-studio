@@ -709,6 +709,41 @@ window.SITE_CONTENT = {
     ],
     "photos": [
       {
+        "src": "photo/gallery/20261222-hzdwf.jpg",
+        "tags": [
+          "koncert"
+        ],
+        "added": "2026-12-22T20:20:19.535Z"
+      },
+      {
+        "src": "photo/gallery/20261222-sn44e.jpg",
+        "tags": [
+          "koncert"
+        ],
+        "added": "2026-12-22T20:19:45.886Z"
+      },
+      {
+        "src": "photo/gallery/20261222-490t8.jpg",
+        "tags": [
+          "koncert"
+        ],
+        "added": "2026-12-22T20:18:51.197Z"
+      },
+      {
+        "src": "photo/gallery/20261222-xm4v7.jpg",
+        "tags": [
+          "koncert"
+        ],
+        "added": "2026-12-22T20:17:56.219Z"
+      },
+      {
+        "src": "photo/gallery/20261222-zv7jm.jpg",
+        "tags": [
+          "koncert"
+        ],
+        "added": "2026-12-22T20:16:13.055Z"
+      },
+      {
         "src": "photo/gallery/20261222-tkj27.jpg",
         "tags": [
           "kvartirnyky"
@@ -1571,6 +1606,91 @@ window.SITE_CONTENT = {
         "shadows": 0,
         "fx": 0.016047912350835324,
         "fy": -0.07143123508353222
+      }
+    },
+    "photo/gallery/20261222-zv7jm.jpg": {
+      "orig": "photo/originals/20261222-zv7jm.jpg",
+      "s": {
+        "aspect": null,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0
+      }
+    },
+    "photo/gallery/20261222-xm4v7.jpg": {
+      "orig": "photo/originals/20261222-xm4v7.jpg",
+      "s": {
+        "aspect": null,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0
+      }
+    },
+    "photo/gallery/20261222-490t8.jpg": {
+      "orig": "photo/originals/20261222-490t8.jpg",
+      "s": {
+        "aspect": null,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0
+      }
+    },
+    "photo/gallery/20261222-sn44e.jpg": {
+      "orig": "photo/originals/20261222-sn44e.jpg",
+      "s": {
+        "aspect": null,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0
+      }
+    },
+    "photo/gallery/20261222-hzdwf.jpg": {
+      "orig": "photo/originals/20261222-hzdwf.jpg",
+      "s": {
+        "aspect": null,
+        "zoom": 1,
+        "rot": 0,
+        "flip": false,
+        "bright": 100,
+        "contrast": 100,
+        "sat": 100,
+        "clarity": 0,
+        "grain": 0,
+        "shadows": 0,
+        "fx": 0,
+        "fy": 0
       }
     }
   }
