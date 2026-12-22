@@ -709,39 +709,39 @@ window.SITE_CONTENT = {
     ],
     "photos": [
       {
+        "src": "photo/gallery/20261222-tkj27.jpg",
+        "tags": [
+          "kvartirnyky"
+        ],
+        "added": "2026-12-22T20:05:27.980Z"
+      },
+      {
+        "src": "photo/gallery/20261222-swjx1.jpg",
+        "tags": [
+          "kvartirnyky"
+        ],
+        "added": "2026-12-22T20:05:28.445Z"
+      },
+      {
+        "src": "photo/gallery/20261222-rhx1v.jpg",
+        "tags": [
+          "kvartirnyky"
+        ],
+        "added": "2026-12-22T20:05:28.894Z"
+      },
+      {
+        "src": "photo/gallery/20261222-uacj8.jpg",
+        "tags": [
+          "kvartirnyky"
+        ],
+        "added": "2026-12-22T20:05:29.356Z"
+      },
+      {
         "src": "photo/gallery/20261126-27msm.jpg",
         "tags": [
           "komanda"
         ],
         "added": "2026-11-26T16:27:28.862Z"
-      },
-      {
-        "src": "photo/gallery/20261126-sf6v0.jpg",
-        "tags": [
-          "komanda"
-        ],
-        "added": "2026-11-26T16:27:15.798Z"
-      },
-      {
-        "src": "photo/gallery/20261126-003nl.jpg",
-        "tags": [
-          "komanda"
-        ],
-        "added": "2026-11-26T16:27:04.951Z"
-      },
-      {
-        "src": "photo/gallery/20261126-ivcfy.jpg",
-        "tags": [
-          "komanda"
-        ],
-        "added": "2026-11-26T16:26:53.117Z"
-      },
-      {
-        "src": "photo/gallery/20261126-dhxmh.jpg",
-        "tags": [
-          "komanda"
-        ],
-        "added": "2026-11-26T16:26:25.615Z"
       },
       {
         "src": "photo/gallery/20261126-rxnwt.jpg",
