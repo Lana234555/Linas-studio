@@ -114,10 +114,15 @@
     s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + "</svg>";
     return s;
   }
+  // Photos just published are shown from this browser's own copy, not from the site, until GitHub
+  // has put them online. Asking the site for them earlier gets "not found", and Cloudflare would keep
+  // that answer in the browser for hours (the site then showed placeholders instead of new photos).
+  const justPublished = {};
   function imgUrl(path) {
     if (!path) return "";
     if (state.pending[path]) return state.pending[path].dataUrl;
     if (state.restoreBlobs && state.restoreBlobs[path]) return state.restoreBlobs[path].url;
+    if (justPublished[path]) return justPublished[path];
     return "../" + path;
   }
   function imgWithFallback(path, attrs) {
@@ -2853,6 +2858,8 @@
       await gh("/git/refs/heads/" + BRANCH, { method: "PATCH", body: { sha: commit.sha } });
       progress.show("Готово! Сайт оновиться за 1–2 хвилини.", 1);
 
+      Object.keys(state.pending).forEach((p) => { if (now.has(p)) justPublished[p] = state.pending[p].dataUrl; });
+      Object.keys(state.restoreBlobs || {}).forEach((p) => { if (now.has(p)) justPublished[p] = state.restoreBlobs[p].url; });
       const fresh = await fetchContentFile();
       state.contentSha = fresh.sha;
       state.original = clone(state.content);
@@ -2904,6 +2911,8 @@
       }
       if (ok) {
         liveWatch.on = false;
+        // GitHub has the new files: clear Cloudflare's copy so every visitor gets them at once
+        if (API) fetch(API_BASE + "purge", { method: "POST", credentials: "same-origin" }).catch(() => {});
         progress.show("✓ Зміни вже на сайті! Оновіть сторінку сайту, щоб побачити.", 1);
         liveWatch.t = setTimeout(() => { if (!liveWatch.on) progress.hide(); }, 6000);
       } else if (Date.now() - started > LIMIT) {
@@ -2919,7 +2928,7 @@
   const PREVIEW_PAGE = window.__LINA_PREVIEW_PAGE || "../index.html";
   function previewDraft() {
     const c = clone(state.content);
-    const swap = (p) => (state.pending[p] ? state.pending[p].dataUrl : p);
+    const swap = (p) => (state.pending[p] ? state.pending[p].dataUrl : justPublished[p] || p);
     const sw = (p) => (state.restoreBlobs && state.restoreBlobs[p] ? state.restoreBlobs[p].url : swap(p));
     (c.teachers || []).forEach((t) => (t.photo = sw(t.photo)));
     ((c.gallery && c.gallery.photos) || []).forEach((p) => (p.src = sw(p.src)));
