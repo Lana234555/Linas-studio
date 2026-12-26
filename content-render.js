@@ -182,6 +182,10 @@
   }
   // Price plan cards (vocal and instruments)
   function priceRow(labelKey, minutes, val, unitKey, notePer, disc) {
+    // a price left empty or 0 in the admin is not shown at all (no "0 zł" / "−100%" on the site)
+    if (!(Number(val) > 0)) return "";
+    if (!(Number(notePer) > 0)) notePer = "";
+    if (!(Number(disc) > 0 && Number(disc) < 100)) disc = 0;
     const note = notePer
       ? `<div class="pr-note">${esc(notePer)} zł <span data-i18n="pricing.perLesson">/ урок</span></div>`
       : `<div class="pr-note" data-i18n="pricing.min${minutes}">${minutes} минут</div>`;
@@ -303,6 +307,22 @@
             </div>`;
         })
         .join("");
+    }
+    // section title «4 зала для репетиций»: the number follows the halls shown on the site
+    const nRooms = (H.rooms || []).filter((r) => !r.hidden).length;
+    const hTitle = document.querySelector('[data-i18n-html="halls.title_html"]');
+    if (hTitle && nRooms) {
+      const n = nRooms, m10 = n % 10, m100 = n % 100;
+      const few = m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14);
+      const one = m10 === 1 && m100 !== 11;
+      const byLang = {
+        ru: n + " " + (one ? "зал" : few ? "зала" : "залов") + " для <em>репетиций</em>",
+        en: n + " " + (n === 1 ? "hall" : "halls") + " for <em>rehearsals</em>",
+        pl: n + " " + (n === 1 ? "sala" : few ? "sale" : "sal") + " do <em>prób</em>",
+        be: n + " " + (one ? "зала" : few ? "залы" : "залаў") + " для <em>рэпетыцый</em>",
+      };
+      hTitle.setAttribute("data-i18n-html", put("h.title", byLang));
+      hTitle.innerHTML = byLang.ru;
     }
     const pgrid = document.querySelector('[data-content="hall-prices"]');
     if (pgrid) {
