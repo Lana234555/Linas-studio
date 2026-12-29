@@ -65,23 +65,7 @@ window.SITE_CONTENT = {
       ],
       "videos": [
         {
-          "url": "https://www.youtube.com/shorts/eAMj4xuMc4o",
-          "label": {
-            "ru": "Поп",
-            "en": "Pop",
-            "pl": "Pop"
-          }
-        },
-        {
-          "url": "https://youtube.com/shorts/cJypggrLK9s?feature=share",
-          "label": {
-            "ru": "Опера",
-            "en": "Opera",
-            "pl": "Opera"
-          }
-        },
-        {
-          "url": "https://youtube.com/shorts/guZ1A7CkUnk?feature=share",
+          "url": "https://youtube.com/shorts/W9OG2ZjGco4?is=HIiS3M7RuHeOGXCx",
           "label": {
             "ru": "Рок",
             "en": "Rock",
@@ -89,7 +73,7 @@ window.SITE_CONTENT = {
           }
         },
         {
-          "url": "https://youtube.com/shorts/Y99iUkq7AjA?feature=share",
+          "url": "https://youtube.com/shorts/Y99iUkq7AjA?is=wmUDtUjuItEg2qbn",
           "label": {
             "ru": "Соул",
             "en": "Soul",
