@@ -79,6 +79,14 @@ window.SITE_CONTENT = {
             "en": "Soul",
             "pl": "Soul"
           }
+        },
+        {
+          "url": "https://youtube.com/shorts/gVE0aMwO6Qg?is=jT7uZ8k0if6Inxe8",
+          "label": {
+            "ru": "Экстрим-вокал",
+            "en": "Extreme vocals",
+            "pl": "Wokal ekstremalny"
+          }
         }
       ],
       "enrollUrl": "#contact"
