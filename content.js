@@ -503,14 +503,14 @@ window.SITE_CONTENT = {
           "pl": "Kateryna Korniyuk · rozszerzony repertuar technik, poziom PRO"
         },
         "minutes": 50,
-        "trial": 120,
-        "single": 200,
-        "sub4per": 190,
-        "sub4total": 760,
-        "sub4disc": 5,
-        "sub8per": 180,
-        "sub8total": 1440,
-        "sub8disc": 10
+        "trial": 200,
+        "single": 250,
+        "sub4per": 240,
+        "sub4total": 960,
+        "sub4disc": 4,
+        "sub8per": 230,
+        "sub8total": 1840,
+        "sub8disc": 8
       },
       {
         "style": "top",
